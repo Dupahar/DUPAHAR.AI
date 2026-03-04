@@ -1,0 +1,53 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+.env/
+.venv/
+terra/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Pipeline outputs (generated at runtime)
+Output/
+OutPut Testing ORI/
+
+# Large data files
+*.laz
+*.las
+*.tif
+*.tiff
+*.joblib
+*.xlsx
+*.pptx
+*.jpeg
+*.jpg
+*.png
+
+# Logs
+_logs/
+*.log
+
+# Pipeline state files
+pipeline_state.json
+_master_state.json
+phase*_state.json
+
+# Temporary
+/tmp/
+*.tmp
