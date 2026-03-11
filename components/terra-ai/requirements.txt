@@ -1,0 +1,14 @@
+numpy<2.0.0
+pandas
+scipy
+rasterio
+pyproj
+richdem
+torch
+rich
+psutil
+scikit-learn
+joblib
+earthengine-api
+matplotlib
+contextily

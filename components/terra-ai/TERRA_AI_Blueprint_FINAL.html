@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TERRA.AI — Definitive Production Blueprint</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=Syne:wght@400;700;800;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --black:      #050505;
+    --surface:    #0c0a07;
+    --soil:       #1a0f00;
+    --amber:      #D4800A;
+    --amber-lt:   #F2A93B;
+    --lime:       #B8E04A;
+    --teal:       #2DD4BF;
+    --muted:      #6b6b5a;
+    --text:       #e8e2d8;
+    --text-dim:   #9a9080;
+    --border:     rgba(212,128,10,0.18);
+    --border-dim: rgba(212,128,10,0.08);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--black);
+    color: var(--text);
+    font-family: 'Space Mono', monospace;
+    font-size: 13px;
+    line-height: 1.75;
+    overflow-x: hidden;
+  }
+
+  /* grain */
+  body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='256' height='256' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E");
+    pointer-events: none;
+    z-index: 9999;
+    opacity: 0.6;
+  }
+
+  /* left progress bar */
+  .progress-rail {
+    position: fixed;
+    left: 0; top: 0; bottom: 0;
+    width: 4px;
+    background: linear-gradient(180deg, var(--lime) 0%, var(--amber) 55%, var(--teal) 100%);
+    z-index: 200;
+  }
+
+  /* ── HERO ─────────────────────────────── */
+  .hero {
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 5rem 5rem 5rem 5.5rem;
+    position: relative;
+    overflow: hidden;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .hero-grid {
+    position: absolute; inset: 0;
+    background-image:
+      linear-gradient(rgba(212,128,10,0.035) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(212,128,10,0.035) 1px, transparent 1px);
+    background-size: 48px 48px;
+  }
+
+  .hero-orb {
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  .orb1 { width:700px; height:700px; top:-200px; right:-150px;
+    background: radial-gradient(circle, rgba(184,224,74,0.055) 0%, transparent 70%); }
+  .orb2 { width:450px; height:450px; bottom:50px; left:200px;
+    background: radial-gradient(circle, rgba(212,128,10,0.07) 0%, transparent 70%); }
+
+  .hero-stamp {
+    font-size: 9px; letter-spacing: 0.22em; text-transform: uppercase;
+    color: var(--lime); background: rgba(184,224,74,0.07);
+    border: 1px solid rgba(184,224,74,0.2);
+    display: inline-block; padding: 4px 14px; margin-bottom: 2.5rem;
+    animation: fadeUp .5s ease both;
+  }
+
+  .hero-title {
+    font-family: 'Syne', sans-serif;
+    font-weight: 900;
+    font-size: clamp(3.5rem, 8vw, 7.5rem);
+    line-height: 0.93;
+    animation: fadeUp .5s ease .08s both;
+  }
+  .hero-title .a { color: var(--amber-lt); }
+  .hero-title .g { color: var(--lime); }
+
+  .hero-sub {
+    margin-top: 2.2rem;
+    max-width: 640px;
+    color: var(--text-dim);
+    font-size: 12.5px;
+    animation: fadeUp .5s ease .16s both;
+  }
+
+  .hero-kpi {
+    margin-top: 3rem;
+    display: flex; gap: 3.5rem; flex-wrap: wrap;
+    animation: fadeUp .5s ease .24s both;
+  }
+  .kpi-num {
+    display: block;
+    font-family: 'Syne', sans-serif; font-weight: 800;
+    font-size: 1.9rem; color: var(--amber-lt); line-height: 1;
+    margin-bottom: .3rem;
+  }
+  .kpi-lbl {
+    font-size: 9px; letter-spacing: .14em; text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  @keyframes fadeUp {
+    from { opacity:0; transform:translateY(18px); }
+    to   { opacity:1; transform:translateY(0); }
+  }
+
+  /* ── LAYOUT ───────────────────────────── */
+  .wrap { max-width: 1060px; margin: 0 auto; padding: 0 5rem 0 5.5rem; }
+
+  section {
+    padding: 5rem 0;
+    border-bottom: 1px solid var(--border-dim);
+  }
+
+  .sec-label {
+    display: flex; align-items: center; gap: .75rem;
+    font-size: 9px; letter-spacing: .22em; text-transform: uppercase;
+    color: var(--amber); margin-bottom: 1rem;
+  }
+  .sec-label::before {
+    content: ''; display: block;
+    width: 22px; height: 1px; background: var(--amber);
+  }
+
+  h2 {
+    font-family: 'Syne', sans-serif; font-weight: 800;
+    font-size: clamp(1.7rem, 3vw, 2.4rem);
+    color: var(--text); line-height: 1.1;
+    margin-bottom: 2rem;
+  }
+
+  p { color: var(--text-dim); margin-bottom: 1.1rem; }
+  p strong { color: var(--text); }
+
+  /* ── PHASE BLOCKS ─────────────────────── */
+  .phase {
+    margin: 3rem 0;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    position: relative;
+    overflow: hidden;
+  }
+
+  .phase-head {
+    display: flex; align-items: stretch;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .phase-num {
+    font-family: 'Syne', sans-serif; font-weight: 900;
+    font-size: 3rem; color: rgba(212,128,10,0.12);
+    padding: 1.2rem 1.5rem;
+    flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+    min-width: 90px;
+    border-right: 1px solid var(--border);
+    line-height: 1;
+  }
+
+  .phase-meta { padding: 1.2rem 1.5rem; flex: 1; }
+
+  .phase-label {
+    font-size: 9px; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--amber); margin-bottom: .4rem;
+  }
+
+  .phase-title {
+    font-family: 'Syne', sans-serif; font-weight: 700;
+    font-size: 1.15rem; color: var(--text); line-height: 1.2;
+  }
+
+  .phase-goal {
+    font-size: 11px; color: var(--muted);
+    margin-top: .35rem;
+  }
+
+  .phase-badge {
+    align-self: center;
+    margin-right: 1.5rem;
+    font-size: 9px; letter-spacing: .08em;
+    padding: 3px 10px; flex-shrink: 0;
+  }
+
+  .phase-body { padding: 1.8rem 2rem 2rem; }
+
+  /* steps inside a phase */
+  .steps { list-style: none; }
+
+  .step {
+    display: grid;
+    grid-template-columns: 28px 1fr;
+    gap: .5rem 1rem;
+    padding: 1.1rem 0;
+    border-bottom: 1px solid var(--border-dim);
+    align-items: start;
+  }
+  .step:last-child { border-bottom: none; padding-bottom: 0; }
+
+  .step-dot {
+    width: 22px; height: 22px;
+    border: 1px solid var(--amber);
+    background: transparent;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 9px; font-family: 'Syne', sans-serif; font-weight: 700;
+    color: var(--amber);
+    margin-top: 1px; flex-shrink: 0;
+  }
+
+  .step-content {}
+
+  .step-title {
+    font-family: 'Syne', sans-serif; font-weight: 700;
+    font-size: .88rem; color: var(--text); margin-bottom: .35rem;
+  }
+
+  .step-desc { font-size: 12px; color: var(--text-dim); line-height: 1.75; }
+
+  /* output bar */
+  .output-bar {
+    margin-top: 1.8rem;
+    border-top: 1px solid var(--border);
+    padding: 1rem 2rem;
+    display: flex; align-items: flex-start; gap: 1rem;
+    background: rgba(212,128,10,0.03);
+  }
+
+  .output-label {
+    font-size: 9px; letter-spacing: .18em; text-transform: uppercase;
+    color: var(--amber); flex-shrink: 0; padding-top: 1px;
+    white-space: nowrap;
+  }
+
+  .output-text { font-size: 11.5px; color: var(--text-dim); }
+  .output-text strong { color: var(--lime); }
+
+  /* code snippets */
+  .code-block {
+    background: #070600;
+    border: 1px solid rgba(212,128,10,0.12);
+    border-left: 3px solid var(--amber);
+    padding: 1rem 1.25rem;
+    font-size: 11.5px;
+    color: var(--text-dim);
+    margin: 1rem 0;
+    overflow-x: auto;
+    white-space: pre;
+    font-family: 'Space Mono', monospace;
+    line-height: 1.7;
+  }
+  .code-block .c-kw  { color: var(--amber-lt); }
+  .code-block .c-fn  { color: var(--teal); }
+  .code-block .c-str { color: var(--lime); }
+  .code-block .c-cm  { color: var(--muted); font-style: italic; }
+  .code-block .c-num { color: #ff9f6a; }
+
+  /* tag pills */
+  .tag {
+    display: inline-block; font-size: 9px; letter-spacing: .08em;
+    padding: 2px 9px; border: 1px solid;
+  }
+  .tag-green { color: var(--lime);    border-color: rgba(184,224,74,.3);  background: rgba(184,224,74,.05); }
+  .tag-amber { color: var(--amber-lt); border-color: rgba(242,169,59,.3); background: rgba(242,169,59,.05); }
+  .tag-teal  { color: var(--teal);    border-color: rgba(45,212,191,.3);  background: rgba(45,212,191,.05); }
+  .tag-red   { color: #ff6b6b;        border-color: rgba(255,107,107,.3); background: rgba(255,107,107,.05); }
+
+  /* math formula */
+  .formula {
+    border: 1px solid var(--border);
+    background: rgba(212,128,10,0.04);
+    padding: 1.2rem 1.5rem;
+    margin: 1rem 0;
+    font-family: 'Space Mono', monospace;
+    font-size: 13px;
+    color: var(--text);
+    text-align: center;
+    letter-spacing: .04em;
+  }
+  .formula .frac { display: inline-block; text-align: center; vertical-align: middle; }
+  .formula .num  { display: block; border-bottom: 1px solid var(--text-dim); padding-bottom: 3px; }
+  .formula .den  { display: block; padding-top: 3px; }
+
+  /* 2-col grid */
+  .two-col {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 1.5px; border: 1.5px solid var(--border);
+    margin: 1.5rem 0;
+  }
+  .two-col-cell {
+    background: var(--surface);
+    padding: 1.5rem;
+  }
+  .two-col-cell h4 {
+    font-family: 'Syne', sans-serif; font-weight: 700;
+    font-size: .9rem; color: var(--text); margin-bottom: .5rem;
+  }
+  .two-col-cell p { font-size: 11.5px; margin: 0; }
+
+  /* validation table */
+  .val-table {
+    width: 100%; border-collapse: collapse;
+    margin: 1.5rem 0; font-size: 12px;
+  }
+  .val-table th {
+    text-align: left; padding: .6rem 1rem;
+    font-size: 9px; letter-spacing: .15em; text-transform: uppercase;
+    color: var(--amber); background: rgba(212,128,10,0.05);
+    border-bottom: 1px solid var(--border);
+  }
+  .val-table td {
+    padding: .65rem 1rem;
+    color: var(--text-dim);
+    border-bottom: 1px solid rgba(212,128,10,0.05);
+    vertical-align: top;
+  }
+  .val-table tr:hover td { background: rgba(212,128,10,0.02); }
+
+  /* CRS callout box */
+  .callout {
+    border: 1px solid;
+    padding: 1.2rem 1.5rem;
+    margin: 1.5rem 0;
+    font-size: 12px;
+  }
+  .callout-amber { border-color: rgba(212,128,10,.3); background: rgba(212,128,10,.04); }
+  .callout-lime  { border-color: rgba(184,224,74,.3);  background: rgba(184,224,74,.04); }
+  .callout-teal  { border-color: rgba(45,212,191,.3);  background: rgba(45,212,191,.04); }
+  .callout-red   { border-color: rgba(255,107,107,.3); background: rgba(255,107,107,.04); }
+
+  .callout-head {
+    font-size: 9px; letter-spacing: .18em; text-transform: uppercase;
+    margin-bottom: .6rem;
+  }
+  .callout p { margin: 0; font-size: 12px; }
+
+  /* flow diagram */
+  .flow {
+    display: flex; align-items: center;
+    gap: 0; margin: 2rem 0; flex-wrap: wrap;
+  }
+  .flow-node {
+    flex: 1; min-width: 120px;
+    border: 1px solid var(--border);
+    background: rgba(212,128,10,0.03);
+    padding: 1rem .8rem;
+    text-align: center;
+    position: relative;
+  }
+  .flow-node-title {
+    font-family: 'Syne', sans-serif; font-weight: 700;
+    font-size: .75rem; color: var(--amber-lt);
+    text-transform: uppercase; letter-spacing: .06em;
+    margin-bottom: .3rem;
+  }
+  .flow-node-sub { font-size: 9.5px; color: var(--text-dim); }
+  .flow-arrow {
+    font-size: 1.2rem; color: var(--amber);
+    padding: 0 .3rem; flex-shrink: 0;
+  }
+
+  /* phase color accents on left border */
+  .phase.p1 { border-left: 3px solid var(--lime); }
+  .phase.p2 { border-left: 3px solid var(--amber); }
+  .phase.p3 { border-left: 3px solid var(--teal); }
+  .phase.p4 { border-left: 3px solid var(--amber-lt); }
+  .phase.p45 { border-left: 3px solid #ff6b6b; }
+  .phase.p5 { border-left: 3px solid var(--teal); }
+  .phase.p6 { border-left: 3px solid var(--lime); }
+
+  /* blockquote */
+  blockquote {
+    border-left: 3px solid var(--amber);
+    padding: 1rem 1.5rem;
+    margin: 2rem 0;
+    background: rgba(212,128,10,0.04);
+    font-size: 13px; color: var(--text); font-style: italic;
+  }
+  blockquote cite {
+    display: block; margin-top: .4rem;
+    font-size: 9px; font-style: normal;
+    color: var(--muted); letter-spacing: .1em;
+  }
+
+  /* section intro grid */
+  .intro-grid {
+    display: grid; grid-template-columns: 1fr 1fr;
+    gap: 1.5px; background: var(--border);
+    border: 1.5px solid var(--border); margin: 2rem 0;
+  }
+  .intro-cell { background: var(--surface); padding: 1.5rem; }
+  .intro-cell-label {
+    font-size: 9px; letter-spacing: .15em; text-transform: uppercase;
+    color: var(--muted); margin-bottom: .5rem;
+  }
+  .intro-cell-val {
+    font-family: 'Syne', sans-serif; font-weight: 800;
+    font-size: 1.5rem; color: var(--amber-lt);
+    margin-bottom: .3rem;
+  }
+  .intro-cell p { font-size: 11px; margin: 0; }
+
+  /* footer */
+  .site-footer {
+    padding: 2.5rem 5rem 2.5rem 5.5rem;
+    border-top: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center;
+    font-size: 9px; letter-spacing: .12em;
+    text-transform: uppercase; color: var(--muted);
+  }
+  .footer-logo {
+    font-family: 'Syne', sans-serif; font-weight: 900;
+    font-size: 1.4rem; color: var(--amber-lt);
+    letter-spacing: -.01em; text-transform: none;
+  }
+
+  @media (max-width: 768px) {
+    .hero { padding: 2.5rem 1.5rem 2.5rem 2rem; }
+    .wrap { padding: 0 1.5rem 0 2rem; }
+    .site-footer { padding: 2rem 1.5rem 2rem 2rem; flex-direction: column; gap: 1rem; }
+    .two-col, .intro-grid { grid-template-columns: 1fr; }
+    .flow { flex-direction: column; }
+    .flow-arrow { transform: rotate(90deg); }
+  }
+</style>
+</head>
+<body>
+
+<div class="progress-rail"></div>
+
+<!-- ══ HERO ══════════════════════════════════════════════ -->
+<header class="hero">
+  <div class="hero-grid"></div>
+  <div class="hero-orb orb1"></div>
+  <div class="hero-orb orb2"></div>
+  <div style="position:relative;">
+    <div class="hero-stamp">Definitive Production Blueprint · TERRA.AI · v3.0 FINAL</div>
+    <h1 class="hero-title">
+      TERRA<span class="a">.</span>AI<br>
+      <span class="g">PLATFORM</span>
+    </h1>
+    <p class="hero-sub">
+      The locked, production-grade architectural specification for building a VM0042-compliant 
+      soil carbon digital Measurement, Reporting &amp; Verification engine. Every vulnerability 
+      patched. Every coordinate system locked. Every legal gate cemented.
+    </p>
+    <div class="hero-kpi">
+      <div><span class="kpi-num">6 + 1</span><span class="kpi-lbl">Phases + Critical Gate</span></div>
+      <div><span class="kpi-num">SVAMITVA</span><span class="kpi-lbl">Primary Dataset</span></div>
+      <div><span class="kpi-num">VM0042</span><span class="kpi-lbl">Verra Registry Target</span></div>
+      <div><span class="kpi-num">80–120</span><span class="kpi-lbl">Soil Cores Required</span></div>
+    </div>
+  </div>
+</header>
+
+<!-- ══ OVERVIEW ══════════════════════════════════════════ -->
+<section>
+  <div class="wrap">
+    <div class="sec-label">Architecture Overview</div>
+    <h2>From Bounding Box to Carbon Credit:<br>The Complete Pipeline</h2>
+
+    <p>This document is the definitive, third-iteration specification for the TERRA.AI platform — incorporating every architectural correction identified across three rounds of critical review. It is structured as an executable build sequence, not a conceptual overview. Every step has a concrete output. Every phase gates the next.</p>
+
+    <div class="flow">
+      <div class="flow-node">
+        <div class="flow-node-title">Phase 1</div>
+        <div class="flow-node-sub">Cropland Mask + Bare Soil Composite</div>
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-node">
+        <div class="flow-node-title">Phase 2</div>
+        <div class="flow-node-sub">DTM + Sampling GPS Map</div>
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-node">
+        <div class="flow-node-title">Phase 3</div>
+        <div class="flow-node-sub">BSI Bare Soil Mask</div>
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-node">
+        <div class="flow-node-title">Phase 4</div>
+        <div class="flow-node-sub">QRF Carbon Raster</div>
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-node" style="border-color: rgba(255,107,107,.4); background: rgba(255,107,107,.04);">
+        <div class="flow-node-title" style="color:#ff9f9f;">Phase 4.5</div>
+        <div class="flow-node-sub">Validation Gate · HALT if fail</div>
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-node">
+        <div class="flow-node-title">Phase 5</div>
+        <div class="flow-node-sub">AgentReport PDD Factory</div>
+      </div>
+      <div class="flow-arrow">→</div>
+      <div class="flow-node">
+        <div class="flow-node-title">Phase 6</div>
+        <div class="flow-node-sub">Digital Twin Dashboard</div>
+      </div>
+    </div>
+
+    <div class="callout callout-amber">
+      <div class="callout-head" style="color:var(--amber-lt);">⚠ Critical Pre-Build Constraint</div>
+      <p>The single biggest blocker dictating the entire project timeline is not code — it is securing <strong style="color:var(--text);">80–120 physical soil core samples</strong> from target districts in Uttar Pradesh and Chhattisgarh, designed using the stratified GPS manifest output of Phase 2. No validation gate. No compliance report. No platform. Plan the field campaign before writing a single model line.</p>
+    </div>
+
+    <div class="intro-grid">
+      <div class="intro-cell">
+        <div class="intro-cell-label">CRS: Uttar Pradesh</div>
+        <div class="intro-cell-val">EPSG:32644</div>
+        <p>UTM Zone 44N · 10m pixel grid · applied to all UP district layers from Day 1</p>
+      </div>
+      <div class="intro-cell">
+        <div class="intro-cell-label">CRS: Chhattisgarh / Punjab</div>
+        <div class="intro-cell-val">EPSG:32643</div>
+        <p>UTM Zone 43N · 10m pixel grid · all CG/PB layers reprojected before stacking</p>
+      </div>
+      <div class="intro-cell">
+        <div class="intro-cell-label">Temporal Window</div>
+        <div class="intro-cell-val">Nov–Feb</div>
+        <p>Post-Kharif harvest bare soil window. Low-NDVI median composite. Do not use any other date range for Phase 1 optical data.</p>
+      </div>
+      <div class="intro-cell">
+        <div class="intro-cell-label">Registry Target</div>
+        <div class="intro-cell-val">VM0042 v3.0</div>
+        <p>Verra's Methodology for Improved Agricultural Land Management. Sections 5.1–5.6 govern PDD structure and uncertainty deduction requirements.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ PHASE 1 ════════════════════════════════════════════ -->
+<section id="p1">
+  <div class="wrap">
+    <div class="sec-label">01 · Macro Layer</div>
+    <h2>Phase 1: Temporal Compositing<br>&amp; Cropland Masking</h2>
+    <p><strong>Goal:</strong> Define exact spatial boundaries from space, then capture the spectral signature of the soil during the precise window when it is actually visible — not hidden beneath crop canopy.</p>
+
+    <div class="phase p1">
+      <div class="phase-head">
+        <div class="phase-num">01</div>
+        <div class="phase-meta">
+          <div class="phase-label">Macro Layer · Google Earth Engine</div>
+          <div class="phase-title">Worldcover + Sentinel Seasonal Composite</div>
+          <div class="phase-goal">Tool: Google Earth Engine Python API · Data: Sentinel-1, Sentinel-2, ESA WorldCover 10m</div>
+        </div>
+        <span class="phase-badge tag tag-green">GEE PIPELINE</span>
+      </div>
+      <div class="phase-body">
+        <ul class="steps">
+          <li class="step">
+            <div class="step-dot">1</div>
+            <div class="step-content">
+              <div class="step-title">CRS Standardization</div>
+              <div class="step-desc">
+                Define the canonical Coordinate Reference System before any data is touched. Force all UP layers to <strong>EPSG:32644 (UTM Zone 44N)</strong> and all CG/PB layers to <strong>EPSG:32643 (UTM Zone 43N)</strong> at a fixed 10m pixel grid. Every subsequent GEE export, PDAL output, and raster operation must explicitly declare the CRS. Failure here silently misaligns the entire feature stack by dozens to hundreds of meters.
+              </div>
+              <div class="code-block"><span class="c-cm"># GEE canonical projection</span>
+<span class="c-kw">proj_up</span>  = <span class="c-fn">ee.Projection</span>(<span class="c-str">'EPSG:32644'</span>).atScale(<span class="c-num">10</span>)
+<span class="c-kw">proj_cgpb</span> = <span class="c-fn">ee.Projection</span>(<span class="c-str">'EPSG:32643'</span>).atScale(<span class="c-num">10</span>)
+
+<span class="c-cm"># Apply to every export</span>
+<span class="c-fn">Export.image.toDrive</span>(image=composite,
+  crs=<span class="c-str">'EPSG:32644'</span>, scale=<span class="c-num">10</span>)</div>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-dot">2</div>
+            <div class="step-content">
+              <div class="step-title">Dynamic Cropland Masking via ESA WorldCover</div>
+              <div class="step-desc">
+                Query GEE for the <strong>ESA WorldCover 10m</strong> dataset (or Dynamic World as fallback). Extract pixels classified as Cropland (class value <code>40</code>) to generate a binary agricultural boundary mask. NDVI is not used here — it cannot reliably separate cropland from scrubland or degraded grassland in UP/CG terrain. WorldCover runs first. NDVI runs within that confirmed boundary only.
+              </div>
+              <div class="code-block"><span class="c-kw">worldcover</span> = <span class="c-fn">ee.ImageCollection</span>(<span class="c-str">'ESA/WorldCover/v200'</span>).first()
+<span class="c-kw">cropland_mask</span> = worldcover.eq(<span class="c-num">40</span>)  <span class="c-cm"># class 40 = Cropland</span>
+
+<span class="c-cm"># Dynamic World fallback</span>
+<span class="c-kw">dw</span> = <span class="c-fn">ee.ImageCollection</span>(<span class="c-str">'GOOGLE/DYNAMICWORLD/V1'</span>) \
+       .filterDate(<span class="c-str">'2023-01-01'</span>, <span class="c-str">'2024-01-01'</span>) \
+       .select(<span class="c-str">'label'</span>).mode()
+<span class="c-kw">dw_crop_mask</span> = dw.eq(<span class="c-num">4</span>)  <span class="c-cm"># class 4 = crops in DW</span></div>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-dot">3</div>
+            <div class="step-content">
+              <div class="step-title">Seasonal Bare Soil Composite (November – February)</div>
+              <div class="step-desc">
+                Do not pull a single-date image. Build a <strong>median composite of Sentinel-2 imagery during the post-Kharif harvest window (November–February)</strong> — the only period when agricultural fields in the Indo-Gangetic Plain are reliably bare and spectrally readable for SOC prediction. Filter strictly for NDVI &lt; 0.3 to guarantee bare soil pixels, not crop canopy. Apply standard s2cloudless cloud masking before compositing.
+              </div>
+              <div class="code-block"><span class="c-kw">s2</span> = <span class="c-fn">ee.ImageCollection</span>(<span class="c-str">'COPERNICUS/S2_SR_HARMONIZED'</span>) \
+      .filterDate(<span class="c-str">'2023-11-01'</span>, <span class="c-str">'2024-02-28'</span>) \
+      .filterBounds(aoi) \
+      .filter(<span class="c-fn">ee.Filter.lt</span>(<span class="c-str">'CLOUDY_PIXEL_PERCENTAGE'</span>, <span class="c-num">20</span>))
+
+<span class="c-cm"># NDVI-threshold bare soil filter within cropland only</span>
+<span class="c-kw">ndvi</span> = s2.map(<span class="c-kw">lambda</span> img: img.normalizedDifference([<span class="c-str">'B8'</span>, <span class="c-str">'B4'</span>]))
+<span class="c-kw">bare_s2</span> = s2.map(<span class="c-kw">lambda</span> img:
+    img.updateMask(img.normalizedDifference([<span class="c-str">'B8'</span>,<span class="c-str">'B4'</span>]).lt(<span class="c-num">0.3</span>))
+       .updateMask(cropland_mask))
+
+<span class="c-kw">composite</span> = bare_s2.median().reproject(proj_up)</div>
+            </div>
+          </li>
+        </ul>
+        <div class="output-bar">
+          <span class="output-label">Output →</span>
+          <span class="output-text">A <strong>CRS-locked, cloud-free, multi-band optical GeoTIFF</strong> strictly constrained to active agricultural boundaries during bare-soil months. Bands include B2/B3/B4/B8/B11/B12 (Blue/Green/Red/NIR/SWIR1/SWIR2). Sentinel-1 SAR (VV/VH) composited in parallel for cloud-immune coverage.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ PHASE 2 ════════════════════════════════════════════ -->
+<section id="p2">
+  <div class="wrap">
+    <div class="sec-label">02 · Terrain Layer</div>
+    <h2>Phase 2: 3D Structure,<br>Hydrology &amp; Sampling Design</h2>
+    <p><strong>Goal:</strong> Map the micro-topography that physically controls where carbon pools in the landscape, and produce the GPS sampling manifest that sends the field team to statistically optimal locations.</p>
+
+    <div class="phase p2">
+      <div class="phase-head">
+        <div class="phase-num">02</div>
+        <div class="phase-meta">
+          <div class="phase-label">Terrain Layer · PDAL + GEE DEM</div>
+          <div class="phase-title">Conditional DEM Pipeline + Stratified Sampling Design</div>
+          <div class="phase-goal">Tool: PDAL, GEE (ALOS PALSAR / Copernicus DEM), GDAL · Data: SVAMITVA .las/.laz, fallback DEMs</div>
+        </div>
+        <span class="phase-badge tag tag-amber">CONDITIONAL LOGIC</span>
+      </div>
+      <div class="phase-body">
+        <ul class="steps">
+          <li class="step">
+            <div class="step-dot">1</div>
+            <div class="step-content">
+              <div class="step-title">The Conditional DEM Pipeline</div>
+              <div class="step-desc">
+                SVAMITVA LiDAR coverage is patchy — do not assume files exist. Implement explicit fallback logic before processing begins. Priority order: SVAMITVA .las/.laz (best) → ALOS PALSAR 12.5m → Copernicus DEM 30m (worst acceptable). ALOS is preferred over Copernicus for flat IGP terrain due to better vertical accuracy.
+              </div>
+              <div class="code-block"><span class="c-kw">import</span> os, requests
+
+<span class="c-kw">def</span> <span class="c-fn">get_dem</span>(village_id, las_url, aoi_bounds):
+    <span class="c-kw">if</span> <span class="c-fn">las_url_is_accessible</span>(las_url):
+        <span class="c-kw">return</span> <span class="c-fn">process_lidar</span>(las_url)      <span class="c-cm"># PDAL pipeline</span>
+    <span class="c-kw">elif</span> <span class="c-fn">alos_available</span>(aoi_bounds):
+        <span class="c-kw">return</span> <span class="c-fn">fetch_alos_gee</span>(aoi_bounds)   <span class="c-cm"># 12.5m fallback</span>
+    <span class="c-kw">else</span>:
+        <span class="c-kw">return</span> <span class="c-fn">fetch_copernicus_gee</span>(aoi_bounds)  <span class="c-cm"># 30m fallback</span></div>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-dot">2</div>
+            <div class="step-content">
+              <div class="step-title">PDAL Ground Extraction &amp; DTM Generation</div>
+              <div class="step-desc">
+                Where LiDAR exists: pipe .las/.laz through PDAL with a <code>smrf</code> (Simple Morphological Filter) to isolate ground returns, stripping vegetation and structures. Interpolate ground points into a high-resolution Digital Terrain Model (DTM). Reproject to canonical CRS and snap to the Phase 1 10m grid. Then derive: slope (degrees), flow accumulation, topographic wetness index (TWI = ln(A / tan(β))). These are the three most powerful SOC covariates.
+              </div>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-dot">3</div>
+            <div class="step-content">
+              <div class="step-title">Stratified Sampling Design — The GPS Manifest</div>
+              <div class="step-desc">
+                Use the DTM to build the physical sampling campaign. Cross-reference <strong>elevation quantiles × slope classes</strong> to create terrain strata — areas of similar topographic character likely to share SOC regimes. Within each stratum, generate stratified random GPS points. Minimum target: <strong>80–120 points</strong> across target districts. Each GPS point becomes a physical soil coring location. This manifest is not optional — it is the legal foundation of your model's ground truth. Random sampling without terrain stratification will miss critical carbon variability.
+              </div>
+              <div class="callout callout-red" style="margin-top:1rem;">
+                <div class="callout-head" style="color:#ff9f9f;">Field Campaign Note</div>
+                <p>20 randomly collected samples will be useless for Verra compliance. 80–120 stratified samples is the minimum. Plan the budget, logistics, and timeline for this campaign now — it is the longest lead-time item in the entire project.</p>
+              </div>
+            </div>
+          </li>
+        </ul>
+        <div class="output-bar">
+          <span class="output-label">Output →</span>
+          <span class="output-text">A <strong>3D topographical raster stack</strong> (Elevation, Slope, Flow Accumulation, TWI) co-registered to the Phase 1 grid. Plus a <strong>GPS sampling manifest</strong> — the exact field coordinates and stratum IDs required for the soil coring campaign.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ PHASE 3 ════════════════════════════════════════════ -->
+<section id="p3">
+  <div class="wrap">
+    <div class="sec-label">03 · Micro Layer</div>
+    <h2>Phase 3: Multispectral BSI<br>&amp; Drone Fusion</h2>
+    <p><strong>Goal:</strong> Leverage high-resolution SVAMITVA orthophotos and physics-based spectral indices to isolate pure soil pixels with chemical precision — not visual approximation.</p>
+
+    <div class="phase p3">
+      <div class="phase-head">
+        <div class="phase-num">03</div>
+        <div class="phase-meta">
+          <div class="phase-label">Micro Layer · BSI + SVAMITVA ORI</div>
+          <div class="phase-title">Bare Soil Index Mask &amp; Drone Data Ingestion</div>
+          <div class="phase-goal">Tool: GDAL, rasterio, scikit-image, SAM 2 (edge case only) · Data: SVAMITVA orthorectified imagery (ORI)</div>
+        </div>
+        <span class="phase-badge tag tag-teal">PHYSICS-BASED</span>
+      </div>
+      <div class="phase-body">
+        <ul class="steps">
+          <li class="step">
+            <div class="step-dot">1</div>
+            <div class="step-content">
+              <div class="step-title">Drone Ingestion &amp; CRS Alignment</div>
+              <div class="step-desc">
+                Download the SVAMITVA orthorectified imagery (ORI) and shapefiles for Chhattisgarh and Punjab links. Reproject to the canonical CRS using GDAL <code>warp</code> and snap to the Phase 1 10m pixel grid using nearest-neighbour or bilinear resampling (bilinear for continuous bands, nearest for categorical masks). Clip to the Phase 1 agricultural boundary mask before any further processing — saves significant compute on heavy drone imagery.
+              </div>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-dot">2</div>
+            <div class="step-content">
+              <div class="step-title">Bare Soil Index (BSI) — Physics Over Vision</div>
+              <div class="step-desc">
+                Compute the BSI directly on the multispectral bands. This is the correct approach: it operates on the known reflectance physics of soil in SWIR wavelengths, not on what soil looks like to a vision model trained on RGB images. SAM 2 is explicitly removed from the core pipeline.
+              </div>
+              <div class="formula">
+                BSI &nbsp;=&nbsp;
+                <span class="frac">
+                  <span class="num">(SWIR + Red) &nbsp;−&nbsp; (NIR + Blue)</span>
+                  <span class="den">(SWIR + Red) &nbsp;+&nbsp; (NIR + Blue)</span>
+                </span>
+              </div>
+              <div class="step-desc" style="margin-top:.75rem;">
+                BSI values approaching +1.0 indicate high bare soil exposure. Apply a threshold (typically BSI &gt; 0.1 for exposed mineral soils in Indian agricultural terrain) to generate the binary bare soil mask. This mask is the final scalpel: only pixels passing both the Phase 1 cropland mask and the Phase 3 BSI threshold enter Phase 4 as training candidates.
+              </div>
+              <div class="code-block"><span class="c-kw">import</span> numpy as np
+
+<span class="c-kw">def</span> <span class="c-fn">compute_bsi</span>(blue, red, nir, swir):
+    <span class="c-kw">num</span> = (swir + red) - (nir + blue)
+    <span class="c-kw">den</span> = (swir + red) + (nir + blue) + <span class="c-num">1e-8</span>
+    <span class="c-kw">return</span> num / den
+
+<span class="c-kw">bsi</span>       = <span class="c-fn">compute_bsi</span>(B2, B4, B8, B11)
+<span class="c-kw">bare_mask</span> = (bsi > <span class="c-num">0.1</span>) & cropland_mask  <span class="c-cm"># stacked gates</span></div>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-dot">3</div>
+            <div class="step-content">
+              <div class="step-title">SAM 2 RGB Fallback (Edge Case Only)</div>
+              <div class="step-desc">
+                Retain SAM 2 in a <em>separate, isolated script</em> invoked only when the SVAMITVA flight was strictly RGB without SWIR/NIR bands and physical obstacles (tractors, sheds, irrigation infrastructure) need to be excised from the bare soil mask. SAM 2 is never part of the core pipeline — it is a surgical instrument for specific edge cases, not a substitute for spectral chemistry.
+              </div>
+            </div>
+          </li>
+        </ul>
+        <div class="output-bar">
+          <span class="output-label">Output →</span>
+          <span class="output-text">A <strong>hyper-accurate, physics-based bare soil binary mask</strong> co-registered to the Phase 1/2 grid. Only soil pixels — free of vegetation, structures, and crop residue — survive into Phase 4 feature assembly.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ PHASE 4 ════════════════════════════════════════════ -->
+<section id="p4">
+  <div class="wrap">
+    <div class="sec-label">04 · Deep Learning Engine</div>
+    <h2>Phase 4: Data Cube Assembly<br>&amp; Quantile Regression Forest</h2>
+    <p><strong>Goal:</strong> Fuse all spatial layers with physical lab measurements to train a model that outputs both a SOC prediction <em>and</em> a legally defensible uncertainty bracket for every pixel.</p>
+
+    <div class="phase p4">
+      <div class="phase-head">
+        <div class="phase-num">04</div>
+        <div class="phase-meta">
+          <div class="phase-label">ML Engine · Python + quantile-forest</div>
+          <div class="phase-title">Feature Cube Fusion &amp; QRF Carbon Raster</div>
+          <div class="phase-goal">Tool: scikit-learn, quantile-forest, XGBoost 1.7+, rasterio · Data: Physical samples + SoilGrids 2.0</div>
+        </div>
+        <span class="phase-badge tag tag-amber">CORE MODEL</span>
+      </div>
+      <div class="phase-body">
+        <ul class="steps">
+          <li class="step">
+            <div class="step-dot">1</div>
+            <div class="step-content">
+              <div class="step-title">Ground Truth Injection: Physical Samples + SoilGrids 2.0 Prior</div>
+              <div class="step-desc">
+                Import the lab-measured SOC values (g/kg or %) from the 80–120 physical soil cores collected via the Phase 2 GPS manifest. Layer these over <strong>ISRIC SoilGrids 2.0</strong> as a baseline spatial prior. SoilGrids provides the macro-scale SOC gradient; your physical samples provide localized calibration that corrects the global model's Indo-Gangetic Plain bias. Do not train on WoSIS alone — it is globally sparse in this region and will produce systematically biased predictions.
+              </div>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-dot">2</div>
+            <div class="step-content">
+              <div class="step-title">Feature Cube Assembly on the Canonical Grid</div>
+              <div class="step-desc">
+                Stack all X-variable layers into a single aligned data cube on the canonical CRS/grid. All layers must be at the same 10m resolution in the same CRS — verify this explicitly before stacking. The complete feature set:
+              </div>
+              <div class="two-col" style="margin-top:1rem;">
+                <div class="two-col-cell">
+                  <h4 style="color:var(--lime);">Phase 1 — Optical (Sentinel-2)</h4>
+                  <p>B2 Blue, B3 Green, B4 Red, B8 NIR, B11 SWIR1, B12 SWIR2, NDVI temporal mean, EVI, BSI from satellite</p>
+                </div>
+                <div class="two-col-cell">
+                  <h4 style="color:var(--amber-lt);">Phase 2 — Terrain (DTM)</h4>
+                  <p>Elevation (m), Slope (°), Flow Accumulation, Topographic Wetness Index (TWI), Plan Curvature, Profile Curvature</p>
+                </div>
+                <div class="two-col-cell">
+                  <h4 style="color:var(--teal);">Phase 3 — Micro (BSI Mask + Drone)</h4>
+                  <p>BSI value (continuous), Bare soil binary mask, High-res drone texture features (GLCM contrast, entropy)</p>
+                </div>
+                <div class="two-col-cell">
+                  <h4 style="color:var(--muted);">Prior — SoilGrids 2.0</h4>
+                  <p>SOC baseline (0–30cm), Clay content %, Sand %, Bulk density prior, pH, CEC — all resampled to 10m via bilinear interpolation</p>
+                </div>
+              </div>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-dot">3</div>
+            <div class="step-content">
+              <div class="step-title">Quantile Regression Forest — Not a Single Point Prediction</div>
+              <div class="step-desc">
+                Train a <code>RandomForestQuantileRegressor</code> from the <code>quantile-forest</code> package. Configure it to output: mean prediction (SOC g/kg), 5th percentile (lower bound), 95th percentile (upper bound). The width of this interval directly determines the Verra uncertainty deduction — narrower intervals mean more credited carbon. This is not an optional feature: VM0042 mandates quantified uncertainty and it is computed from these outputs.
+              </div>
+              <div class="code-block"><span class="c-kw">from</span> quantile_forest <span class="c-kw">import</span> RandomForestQuantileRegressor
+
+<span class="c-kw">qrf</span> = <span class="c-fn">RandomForestQuantileRegressor</span>(
+    n_estimators=<span class="c-num">500</span>,
+    max_features=<span class="c-str">'sqrt'</span>,
+    random_state=<span class="c-num">42</span>
+)
+qrf.fit(X_train, y_train)
+
+<span class="c-cm"># Output: mean + 5th/95th percentile intervals</span>
+<span class="c-kw">y_pred</span>   = qrf.predict(X_pred, quantiles=<span class="c-str">'mean'</span>)
+<span class="c-kw">y_lower</span>  = qrf.predict(X_pred, quantiles=<span class="c-num">0.05</span>)
+<span class="c-kw">y_upper</span>  = qrf.predict(X_pred, quantiles=<span class="c-num">0.95</span>)
+
+<span class="c-cm"># Stack into multi-band output raster</span>
+<span class="c-kw">carbon_raster</span> = np.stack([y_pred, y_lower, y_upper], axis=<span class="c-num">-1</span>)</div>
+            </div>
+          </li>
+        </ul>
+        <div class="output-bar">
+          <span class="output-label">Output →</span>
+          <span class="output-text">The raw <strong>Carbon Raster</strong> — a 3-band GeoTIFF. Band 1: predicted SOC (g/kg). Band 2: 5th percentile lower bound. Band 3: 95th percentile upper bound. Every pixel carries a prediction and its statistical uncertainty. This raster is not published until it passes the Phase 4.5 gate.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ PHASE 4.5 ══════════════════════════════════════════ -->
+<section id="p45">
+  <div class="wrap">
+    <div class="sec-label">04.5 · Legal Checkpoint</div>
+    <h2>Phase 4.5: The Validation Gate —<br>The Pipeline Stops Here If You Fail</h2>
+
+    <div class="callout callout-red">
+      <div class="callout-head" style="color:#ff9f9f;">Hard Gate — Not Optional</div>
+      <p>A PDD generated without a documented, passing accuracy checkpoint is not a compliance document — it is an opinion. The Phase 5 LLM does not activate until all three metrics are computed and meet thresholds. If they fail, the pipeline halts and outputs a failure report. This gate is the legal architecture of the platform.</p>
+    </div>
+
+    <div class="phase p45">
+      <div class="phase-head">
+        <div class="phase-num">4.5</div>
+        <div class="phase-meta">
+          <div class="phase-label">Validation Gate · Must-Pass Checkpoint</div>
+          <div class="phase-title">RMSE · R² · PICP · Uncertainty Deduction · COG Conversion</div>
+          <div class="phase-goal">Tool: scikit-learn, rio-cogeo · Trigger: 20% hold-out of physical soil samples</div>
+        </div>
+        <span class="phase-badge tag tag-red">HARD GATE</span>
+      </div>
+      <div class="phase-body">
+        <ul class="steps">
+          <li class="step">
+            <div class="step-dot">1</div>
+            <div class="step-content">
+              <div class="step-title">Hold-Out Evaluation Against Physical Samples</div>
+              <div class="step-desc">
+                Run the trained QRF against a strict 20% hold-out set of physical soil samples that were never seen during training. This is the only valid accuracy estimate for Verra. Cross-validation on training data alone is not acceptable.
+              </div>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-dot">2</div>
+            <div class="step-content">
+              <div class="step-title">Metric Computation — The Verra Three</div>
+              <div class="step-desc">Compute all three required metrics and lock them into a JSON payload that travels with the raster:</div>
+              <table class="val-table" style="margin-top:1rem;">
+                <thead>
+                  <tr>
+                    <th>Metric</th>
+                    <th>Definition</th>
+                    <th>VM0042 Role</th>
+                    <th>Target</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><strong>RMSE</strong></td>
+                    <td>Root Mean Square Error of SOC prediction (g/kg)</td>
+                    <td>Quantifies absolute prediction error; feeds uncertainty deduction calc</td>
+                    <td><span class="tag tag-green">&lt; 5 g/kg ideal</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>R²</strong></td>
+                    <td>Coefficient of determination on hold-out set</td>
+                    <td>Demonstrates model validity to auditor; minimum threshold for methodology</td>
+                    <td><span class="tag tag-amber">&gt; 0.65 minimum</span></td>
+                  </tr>
+                  <tr>
+                    <td><strong>PICP</strong></td>
+                    <td>Prediction Interval Coverage Probability — % of true values falling within 5th–95th percentile band</td>
+                    <td>Validates the uncertainty intervals. Should approach 90% for a well-calibrated QRF. Directly sets the uncertainty deduction percentage.</td>
+                    <td><span class="tag tag-amber">≥ 80% required</span></td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="code-block"><span class="c-kw">from</span> sklearn.metrics <span class="c-kw">import</span> mean_squared_error, r2_score
+<span class="c-kw">import</span> json, numpy <span class="c-kw">as</span> np
+
+<span class="c-kw">rmse</span> = np.<span class="c-fn">sqrt</span>(<span class="c-fn">mean_squared_error</span>(y_true, y_pred))
+<span class="c-kw">r2</span>   = <span class="c-fn">r2_score</span>(y_true, y_pred)
+<span class="c-kw">picp</span> = np.mean((y_true >= y_lower) & (y_true <= y_upper))
+
+<span class="c-kw">if</span> r2 &lt; <span class="c-num">0.65</span> <span class="c-kw">or</span> picp &lt; <span class="c-num">0.80</span>:
+    <span class="c-kw">raise</span> <span class="c-fn">PipelineHaltError</span>(<span class="c-str">"Metrics fail Verra thresholds. Halt."</span>)
+
+<span class="c-kw">accuracy_payload</span> = {
+    <span class="c-str">"rmse_g_per_kg"</span>: <span class="c-fn">round</span>(rmse, <span class="c-num">4</span>),
+    <span class="c-str">"r_squared"</span>:     <span class="c-fn">round</span>(r2, <span class="c-num">4</span>),
+    <span class="c-str">"picp_90ci"</span>:     <span class="c-fn">round</span>(picp, <span class="c-num">4</span>),
+    <span class="c-str">"uncertainty_deduction_pct"</span>: <span class="c-fn">calc_deduction</span>(picp)
+}</div>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-dot">3</div>
+            <div class="step-content">
+              <div class="step-title">Cloud-Optimized GeoTIFF (COG) Conversion</div>
+              <div class="step-desc">
+                Convert the validated Carbon Raster to COG format using <code>rio-cogeo</code>. This is mandatory before Phase 6 — raw GeoTIFFs of this size will crash any browser-based map renderer. COG enables HTTP range requests so TiTiler can serve just the tiles needed at the current zoom level.
+              </div>
+              <div class="code-block"><span class="c-cm"># CLI conversion</span>
+rio cogeo create carbon_raster.tif carbon_raster_cog.tif \
+    --cog-profile deflate --overview-level 6
+
+<span class="c-cm"># Validate COG structure</span>
+rio cogeo validate carbon_raster_cog.tif</div>
+            </div>
+          </li>
+        </ul>
+        <div class="output-bar">
+          <span class="output-label">Output →</span>
+          <span class="output-text">A <strong>lightweight COG</strong> ready for TiTiler streaming + a <strong>locked <code>accuracy_payload.json</code></strong> containing RMSE, R², PICP, and the computed uncertainty deduction percentage. These values travel into Phase 5 as immutable inputs to the PDD — the LLM cannot contradict or override them.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ PHASE 5 ════════════════════════════════════════════ -->
+<section id="p5">
+  <div class="wrap">
+    <div class="sec-label">05 · Compliance Factory</div>
+    <h2>Phase 5: Two-Tier AgentReport —<br>Hallucination-Proof PDD Generation</h2>
+    <p><strong>Goal:</strong> Automate the Project Design Document using a constrained, two-gate validation architecture that structurally prevents non-compliant output — not by hoping the LLM is careful, but by making non-compliance architecturally impossible.</p>
+
+    <div class="phase p5">
+      <div class="phase-head">
+        <div class="phase-num">05</div>
+        <div class="phase-meta">
+          <div class="phase-label">Compliance Factory · LLM + JSON Schema</div>
+          <div class="phase-title">Two-Tier Structural + Coherence Validation</div>
+          <div class="phase-goal">Tool: Vector DB (Chroma/Weaviate), Cloud LLM (GPT-4o / Gemini 1.5 Pro), Pydantic · Data: VM0042 v3.0</div>
+        </div>
+        <span class="phase-badge tag tag-teal">RAG + SCHEMA</span>
+      </div>
+      <div class="phase-body">
+        <ul class="steps">
+          <li class="step">
+            <div class="step-dot">1</div>
+            <div class="step-content">
+              <div class="step-title">Tier 1 — Structural Gate (Deterministic Python)</div>
+              <div class="step-desc">
+                A deterministic Python script — no LLM involved — evaluates whether all required data fields are present before the Executor Agent is invoked. It checks against a JSON schema mapped 1:1 to VM0042 Sections 5.1–5.6. If any field is missing or the accuracy metrics from <code>accuracy_payload.json</code> are absent, the gate rejects and returns a structured error — it does not proceed.
+              </div>
+              <div class="code-block"><span class="c-cm"># VM0042 structural schema (Sections 5.1–5.6)</span>
+<span class="c-kw">vm0042_schema</span> = {
+  <span class="c-str">"5.1_project_boundary"</span>:   {<span class="c-str">"required"</span>: [<span class="c-str">"geojson"</span>, <span class="c-str">"area_ha"</span>, <span class="c-str">"crs"</span>]},
+  <span class="c-str">"5.2_baseline"</span>:           {<span class="c-str">"required"</span>: [<span class="c-str">"baseline_soc_map"</span>, <span class="c-str">"soilgrids_prior"</span>]},
+  <span class="c-str">"5.3_additionality"</span>:      {<span class="c-str">"required"</span>: [<span class="c-str">"practice_change_evidence"</span>]},
+  <span class="c-str">"5.4_quantification"</span>:     {<span class="c-str">"required"</span>: [<span class="c-str">"rmse"</span>, <span class="c-str">"r_squared"</span>, <span class="c-str">"picp"</span>,
+                                              <span class="c-str">"uncertainty_deduction_pct"</span>]},
+  <span class="c-str">"5.5_monitoring"</span>:          {<span class="c-str">"required"</span>: [<span class="c-str">"re_sampling_interval_yrs"</span>]},
+  <span class="c-str">"5.6_data_management"</span>:    {<span class="c-str">"required"</span>: [<span class="c-str">"audit_hash"</span>, <span class="c-str">"model_version"</span>]}
+}</div>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-dot">2</div>
+            <div class="step-content">
+              <div class="step-title">Executor Agent — RAG-Grounded PDD Drafting</div>
+              <div class="step-desc">
+                Once Tier 1 passes, the Executor Agent is invoked with the complete structured payload (raster stats + accuracy metrics + GPS manifest + field data). The agent queries a <strong>RAG vector database</strong> loaded with chunked VM0042 v3.0 text to ground every narrative claim in methodology text. It drafts the full PDD narrative: project description, baseline characterization, additionality argument, quantification methodology, monitoring plan.
+              </div>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-dot">3</div>
+            <div class="step-content">
+              <div class="step-title">Tier 2 — Coherence Gate (Critic LLM)</div>
+              <div class="step-desc">
+                The Critic Agent does not rewrite text. It scores the Executor's draft against a coherence checklist: Does the stated uncertainty deduction match the PICP value from <code>accuracy_payload.json</code>? Does the additionality argument logically follow from the baseline SOC map? Are VM0042 section references internally consistent? The Critic returns a structured JSON score — any failed check kicks the draft back to the Executor with specific revision instructions. This loop continues until all checks pass.
+              </div>
+            </div>
+          </li>
+        </ul>
+        <div class="output-bar">
+          <span class="output-label">Output →</span>
+          <span class="output-text">A <strong>fully drafted, rigorously validated, registry-ready Project Design Document</strong> in PDF and structured JSON. All accuracy statistics are pulled directly from <code>accuracy_payload.json</code> — the LLM cannot invent or modify them. Every section maps to VM0042 5.1–5.6.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ PHASE 6 ════════════════════════════════════════════ -->
+<section id="p6">
+  <div class="wrap">
+    <div class="sec-label">06 · Digital Twin Dashboard</div>
+    <h2>Phase 6: COG Tile Streaming<br>&amp; Interactive Frontend</h2>
+    <p><strong>Goal:</strong> Deliver a multi-gigabyte geospatial dataset to an end-user's browser without crashing it, with a UI that presents the carbon metrics clearly and enables one-click PDD download.</p>
+
+    <div class="phase p6">
+      <div class="phase-head">
+        <div class="phase-num">06</div>
+        <div class="phase-meta">
+          <div class="phase-label">Frontend · React + TiTiler + Mapbox GL JS</div>
+          <div class="phase-title">Serverless Tile Streaming &amp; Digital Twin UI</div>
+          <div class="phase-goal">Tool: TiTiler (AWS Lambda), React/Vite, Mapbox GL JS, Tailwind CSS</div>
+        </div>
+        <span class="phase-badge tag tag-green">FRONTEND</span>
+      </div>
+      <div class="phase-body">
+        <ul class="steps">
+          <li class="step">
+            <div class="step-dot">1</div>
+            <div class="step-content">
+              <div class="step-title">Serverless Tile Streaming — TiTiler on AWS Lambda</div>
+              <div class="step-desc">
+                Deploy <strong>TiTiler</strong> as a serverless function on AWS Lambda. TiTiler reads the COG from Phase 4.5 via HTTP range requests and serves pre-rendered map tiles at the requested zoom level. This means the browser never receives the full raster — only the pixels currently in view. Cost model: pay-per-tile-request, not a persistent server. No COG → no tile streaming → browser crash on raw GeoTIFF.
+              </div>
+              <div class="code-block"><span class="c-cm"># TiTiler tile endpoint (served via API Gateway + Lambda)</span>
+GET /cog/tiles/<span class="c-num">{z}</span>/<span class="c-num">{x}</span>/<span class="c-num">{y}</span>.png
+  ?url=s3://terra-ai-outputs/carbon_raster_cog.tif
+  &bidx=1             <span class="c-cm"># Band 1 = mean SOC prediction</span>
+  &colormap_name=rdylgn
+  &rescale=0,50       <span class="c-cm"># SOC range g/kg</span></div>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-dot">2</div>
+            <div class="step-content">
+              <div class="step-title">Mapbox GL JS Map Rendering</div>
+              <div class="step-desc">
+                Build the React/Vite frontend with Mapbox GL JS consuming the TiTiler tile URL as a raster source. Add a red-yellow-green colormap layer (low SOC → high SOC). Overlay the village boundaries from SVAMITVA shapefiles as a GeoJSON vector layer. Enable click-to-inspect: clicking any pixel returns the Band 1/2/3 values (mean, lower, upper SOC) and the uncertainty range.
+              </div>
+            </div>
+          </li>
+          <li class="step">
+            <div class="step-dot">3</div>
+            <div class="step-content">
+              <div class="step-title">Compliance Interface</div>
+              <div class="step-desc">
+                Wire the dashboard to display: total project area (ha), total verified tCO₂e, mean SOC (g/kg), uncertainty deduction applied, and RMSE/R²/PICP scores from <code>accuracy_payload.json</code>. A single download button triggers the Phase 5 PDD (PDF). A secondary download provides the full <code>accuracy_payload.json</code> for auditor review. Consider Gourav or Tavishi taking point on the TiTiler Lambda infrastructure while the core team finalizes the Phase 4.5 validation gate.
+              </div>
+            </div>
+          </li>
+        </ul>
+        <div class="output-bar">
+          <span class="output-label">Output →</span>
+          <span class="output-text">The final <strong>interactive Digital Twin Dashboard</strong>: a live SOC heat map with pixel-level uncertainty, total tCO₂e metrics, and one-click PDD download. The complete TERRA.AI platform.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ══ SUMMARY ════════════════════════════════════════════ -->
+<section>
+  <div class="wrap">
+    <div class="sec-label">Final Summary</div>
+    <h2>End-State: What This Platform<br>Delivers When All Six Phases Connect</h2>
+
+    <blockquote>
+      You input a bounding box and the raw SVAMITVA files. The backend automatically aligns the satellite imagery, 3D terrain, and drone data, runs the AI to predict the carbon stock with regulatory-grade certainty, and feeds those validated numbers to a constrained LLM. The end user logs into a web dashboard, views a 3D heat map of their farm's carbon, and clicks a button to download a verified, ready-to-sell carbon credit compliance report.
+    </blockquote>
+
+    <table class="val-table">
+      <thead>
+        <tr>
+          <th>Phase</th>
+          <th>Status</th>
+          <th>Key Tech</th>
+          <th>Critical Dependency</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>1 · Macro</strong></td>
+          <td><span class="tag tag-green">Locked</span></td>
+          <td>GEE, Sentinel-2, WorldCover</td>
+          <td>Nov–Feb bare soil window strictly enforced</td>
+        </tr>
+        <tr>
+          <td><strong>2 · Terrain</strong></td>
+          <td><span class="tag tag-green">Locked</span></td>
+          <td>PDAL, ALOS PALSAR, Copernicus DEM</td>
+          <td>Conditional fallback + GPS manifest output</td>
+        </tr>
+        <tr>
+          <td><strong>3 · Micro</strong></td>
+          <td><span class="tag tag-green">Locked</span></td>
+          <td>BSI (multispectral), SAM 2 (edge only)</td>
+          <td>SWIR/NIR bands available in drone imagery</td>
+        </tr>
+        <tr>
+          <td><strong>4 · ML Engine</strong></td>
+          <td><span class="tag tag-green">Locked</span></td>
+          <td>quantile-forest, SoilGrids 2.0</td>
+          <td>Physical soil samples from Phase 2 manifest</td>
+        </tr>
+        <tr>
+          <td><strong>4.5 · Gate</strong></td>
+          <td><span class="tag tag-red">Hard Gate</span></td>
+          <td>sklearn, rio-cogeo</td>
+          <td>R² ≥ 0.65 + PICP ≥ 80% or pipeline halts</td>
+        </tr>
+        <tr>
+          <td><strong>5 · Compliance</strong></td>
+          <td><span class="tag tag-green">Locked</span></td>
+          <td>RAG, Cloud LLM, Pydantic schema</td>
+          <td>Two-tier gate; LLM cannot modify accuracy stats</td>
+        </tr>
+        <tr>
+          <td><strong>6 · Dashboard</strong></td>
+          <td><span class="tag tag-green">Locked</span></td>
+          <td>TiTiler, Mapbox GL JS, React/Vite</td>
+          <td>COG conversion in Phase 4.5 is mandatory prerequisite</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="callout callout-amber" style="margin-top:2.5rem;">
+      <div class="callout-head" style="color:var(--amber-lt);">The Single Remaining Blocker</div>
+      <p>The code is solvable. The architecture is locked. The single biggest blocker dictating your timeline is <strong style="color:var(--text);">securing those 80–120 physical soil samples</strong> — stratified by terrain strata from the Phase 2 DTM, collected using the GPS manifest, and lab-analyzed for SOC. Everything else can be debugged remotely at a keyboard. That requires boots on the ground in UP or CG, and the entire validation gate depends on when that data arrives.</p>
+    </div>
+  </div>
+</section>
+
+<footer class="site-footer">
+  <div class="footer-logo">TERRA.AI</div>
+  <div>Definitive Production Blueprint · v3.0 FINAL · Feb 2026</div>
+  <div>VM0042 v3.0 · SVAMITVA · EPSG:32644/32643 · Verra Registry</div>
+</footer>
+
+</body>
+</html>
