@@ -39,6 +39,7 @@ Test_Output/
 *.jpeg
 *.jpg
 *.png
+!docs/images/*.png
 *.zip
 *.pdf
 
