@@ -1,5 +1,5 @@
 # TERRA.AI Pipeline — Engineering Context Log
-*Updated: 2026-03-05 00:54 IST*
+*Updated: 2026-03-06 15:45 IST*
 
 ## Current Status
 
@@ -62,6 +62,12 @@
 - **Set `SCRIPT_DIR`** to `E:\Dupahar_Consultancy\DSM` for workstation
 - **`earthengine-api`** added to `requirements.txt`
 - **Git initialized**: Pushed to `https://github.com/Dupahar/TERRA.AI` (15 files, 6,820 lines)
+
+### Session 2026-03-06 (Current)
+- **NumPy compatibility**: Pinned `numpy=1.26.4` to fix PyTorch `_ARRAY_API` crashes with NumPy 2.x
+- **UI Terminal rendering**: Added `$env:PYTHONIOENCODING="utf-8"` to stop Python from crashing on Windows emojis (`🌍`).
+- **Memory Fix 1**: Swapped PDAL multiprocessing from `ProcessPoolExecutor` to `ThreadPoolExecutor` to stop Python from running out of RAM (128GB exhausted) on large LiDAR chunks.
+- **Memory Fix 2**: Stopped buffering PDAL traceback output (`capture_output=True`), saving directly to disk (`pdal_log_{tile}.txt`) so Python stops throwing `MemoryError` when PDAL crashes.
 
 ## Hardware
 

@@ -1,4 +1,4 @@
-numpy
+numpy<2.0.0
 pandas
 scipy
 rasterio
@@ -11,3 +11,4 @@ scikit-learn
 joblib
 earthengine-api
 matplotlib
+contextily

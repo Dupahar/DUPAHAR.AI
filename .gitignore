@@ -26,6 +26,7 @@ Desktop.ini
 # Pipeline outputs (generated at runtime)
 Output/
 OutPut Testing ORI/
+Test_Output/
 
 # Large data files
 *.laz
@@ -38,6 +39,17 @@ OutPut Testing ORI/
 *.jpeg
 *.jpg
 *.png
+*.zip
+*.pdf
+
+# Point cloud & training data
+Point-Cloud/
+Training Data Set ORI & SHP File/
+
+# GCP / cloud credentials
+*.json
+!package.json
+!package-lock.json
 
 # Logs
 _logs/
@@ -48,6 +60,17 @@ pipeline_state.json
 _master_state.json
 phase*_state.json
 
-# Temporary
+# Temporary / scratch scripts
 /tmp/
 *.tmp
+dry_run_output.txt
+deck_text.txt
+excel_data.txt
+pptx_text.txt
+read_pptx.py
+test_script.py
+test_smooth.py
+test_xyz_basemap.py
+patch_*.py
+mini_test_phase2.py
+check_mosaic_sanity.py

@@ -191,4 +191,44 @@ $ python svamitva_pdal_extraction.py --input_dir ./data --output_dir ./out --dry
 
 ---
 
+---
+
+## 🔴 Bug #9 — NumPy `<2` Dependency Conflict with PyTorch
+**Session:** 2026-03-06
+**Severity:** Pipeline Startup Failure
+
+| | Detail |
+|---|---|
+| **Symptom** | Pipeline crashed immediately in Phase 2 with a PyTorch warning about `_ARRAY_API not found` and `UserWarning: Failed to initialize NumPy`. |
+| **Mistake** | Installed standard `numpy`, which automatically grabbed `numpy 2.4.2`, but the PyTorch `2.3.1` wheel required `numpy 1.x`. |
+| **Fix** | Hard-pinned `numpy=1.26.4` (or `numpy<2`) in the `conda create` command in `run_terra.ps1` and `requirements.txt`. |
+
+---
+
+## 🟡 Bug #10 — Unicode Encode Error via `rich` Console Emoji
+**Session:** 2026-03-06
+**Severity:** UI Crash
+
+| | Detail |
+|---|---|
+| **Symptom** | Python crashed printing the `🌍` emoji on Windows powershell: `UnicodeEncodeError: 'charmap' codec can't encode character...`. |
+| **Mistake** | Assumed Windows `cmd` or `powershell` ran UTF-8 by default. It often defaults to `cp1252`. |
+| **Fix** | Appended `$env:PYTHONIOENCODING = "utf-8"` and `$env:PYTHONUTF8 = "1"` to `run_terra.ps1` strictly before invoking Python, and added `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8` to fix PowerShell's terminal drawing. |
+
+---
+
+## 🔴 Bug #11 — Multiprocessing Crash & Subprocess MemoryError (Out Of Memory)
+**Session:** 2026-03-06
+**Severity:** Silently crashed Python pipeline halfway through extraction
+
+| | Detail |
+|---|---|
+| **Symptom** | Processing 1GB+ point cloud files using 3 workers silently crashed with "crashed" or explicitly threw a Python `MemoryError` inside threading's `_readerthread`. |
+| **Mistake 1** | Subprocesses used `capture_output=True`, meaning if PDAL threw thousands of lines of output on a crash, it consumed all available Python memory buffer. |
+| **Mistake 2** | Used `ProcessPoolExecutor` with big objects, which duplicates Python memory context on Windows OS for every worker process. Running 3 Python processes taking ~40 GB *each* + 3 C++ PDAL processes exhausted the 128 GB RAM workstation resulting in `std::bad_alloc`. |
+| **Fix 1** | Rewrote subprocess running so standard output writes directly to temporary `pdal_log_tile.txt` logfiles (`stdout=log_f`) preventing buffer bloat. |
+| **Fix 2** | Changed `ProcessPoolExecutor` to `ThreadPoolExecutor`. Python's GIL won't block because the heavy lifting is completely outsourced to the external `pdal` process (C++ process). Allowed all 128GB of machine RAM to be explicitly consumed by PDAL. |
+
+---
+
 > **Key Lesson:** The CRS mismatch (Bug #4) was the most impactful and subtle bug. The pipeline *appeared* to succeed — files were created, no errors were thrown — but the output was silently useless. The combination of auto-detection, reprojection, and degenerate-raster validation now forms a defense-in-depth strategy against this class of silent failures.

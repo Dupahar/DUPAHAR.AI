@@ -40,6 +40,12 @@ except ImportError:
     HAS_PANDAS = False
 
 try:
+    import matplotlib
+    HAS_MATPLOTLIB = True
+except ImportError:
+    HAS_MATPLOTLIB = False
+
+try:
     import psutil
     HAS_PSUTIL = True
 except ImportError:
@@ -396,7 +402,7 @@ def generate_compliance_metadata(found, output_dir, epsg_code, state, project_na
     if lab_path:
         try:
             df = pd.read_csv(lab_path)
-            is_synthetic = df.get('IS_SYNTHETIC', pd.Series([False])).any()
+            is_synthetic = bool(df.get('IS_SYNTHETIC', pd.Series([False])).any())
         except:
             pass
 
@@ -419,13 +425,13 @@ def generate_compliance_metadata(found, output_dir, epsg_code, state, project_na
             "datum": "WGS 84 / UTM zone 44N" if epsg_code == 32644 else f"EPSG:{epsg_code}",
         },
         "project_area": {
-            "total_ha": round(total_area_ha, 2),
-            "total_km2": round(total_area_ha / 100, 4),
+            "total_ha": float(round(total_area_ha, 2)),
+            "total_km2": float(round(total_area_ha / 100, 4)),
         },
         "soc_estimates": {
-            "total_stock_tC": round(total_carbon_t, 1),
-            "total_stock_ktC": round(total_carbon_t / 1000, 3),
-            "mean_stock_tCha": round(total_carbon_t / total_area_ha, 2) if total_area_ha > 0 else 0,
+            "total_stock_tC": float(round(total_carbon_t, 1)),
+            "total_stock_ktC": float(round(total_carbon_t / 1000, 3)),
+            "mean_stock_tCha": float(round(total_carbon_t / total_area_ha, 2)) if total_area_ha > 0 else 0.0,
             "measurement_depth_cm": 30,
             "bulk_density_g_cm3": 1.3,
             "conversion_factor": "SOC% × BD × depth × 0.01",
@@ -600,6 +606,20 @@ def generate_html_report(found, output_dir, state, project_name):
     with open(report_path, 'w', encoding='utf-8') as f:
         f.write(html)
 
+    # Edge Headless PDF Generation
+    pdf_path = report_path.replace('.html', '.pdf')
+    try:
+        import subprocess
+        edge = r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+        if os.path.exists(edge):
+            # Wait briefly to ensure file flush
+            time.sleep(1)
+            subprocess.run([edge, '--headless', f'--print-to-pdf={pdf_path}', '--disable-gpu', report_path], 
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            console.log(f"  ✓ HTML Report PDF generated")
+    except Exception as e:
+        console.log(f"  ✗ Failed to generate HTML report PDF: {e}")
+
     elapsed = time.time() - start
     state.mark_done(step_name, report_path, elapsed)
     console.log(f"[bold green]✓ HTML report generated[/bold green] → {report_path}" if HAS_RICH else f"✓ Report → {report_path}")
@@ -627,12 +647,17 @@ def package_submission(found, output_dir, state, project_name):
         shutil.copy2(path, dst)
         copied += 1
 
-    # Also copy generated VM0042 files
+    # Also copy generated VM0042 files and visualizations
     for vm_file in ["vm0042_metadata.json", "vm0042_zonal_statistics.csv",
                      "vm0042_summary_report.html", "soc_stock_tCha_10m.tif"]:
         src = os.path.join(output_dir, vm_file)
         if os.path.exists(src):
             shutil.copy2(src, os.path.join(submit_dir, vm_file))
+            copied += 1
+            
+    for ext in ["*.png", "*.pdf"]:
+        for fpath in glob.glob(os.path.join(output_dir, ext)):
+            shutil.copy2(fpath, submit_dir)
             copied += 1
 
     elapsed = time.time() - start
@@ -647,6 +672,223 @@ def package_submission(found, output_dir, state, project_name):
 # ═══════════════════════════════════════════════════════════════════════════
 # MAIN
 # ═══════════════════════════════════════════════════════════════════════════
+
+def generate_visualizations(found, output_dir, epsg_code, state):
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+        from pyproj import Transformer
+        import contextily as cx
+    except ImportError:
+        console.log("[yellow]⚠ Required visualization libs (PIL, pyproj, contextily) not installed — skipping PNG generation[/yellow]" if HAS_RICH else "⚠ Required libs not installed — skipping PNG generation")
+        return
+        
+    try:
+        from scipy.ndimage import label, find_objects, gaussian_filter, distance_transform_edt
+    except ImportError:
+        console.log("[yellow]⚠ scipy not installed — skipping tile extraction[/yellow]" if HAS_RICH else "⚠ scipy not installed")
+        return
+
+    step_name = "visualizations"
+    if state.is_done(step_name, os.path.join(output_dir, "soc_prediction_map_tile_1.png")):
+        console.log(f"[dim]⏭ Visualizations exist — skipping[/dim]" if HAS_RICH else "⏭ Visualizations exist — skipping")
+        return
+        
+    console.rule("Generating Map Visualizations (Cartographic + Crisp Satellite Basemap)")
+    start = time.time()
+    generated = 0
+    
+    try:
+        font_xl = ImageFont.truetype(r'C:\Windows\Fonts\arialbd.ttf', 40)
+        font_bold = ImageFont.truetype(r'C:\Windows\Fonts\arialbd.ttf', 30)
+        font = ImageFont.truetype(r'C:\Windows\Fonts\arial.ttf', 26)
+    except Exception:
+        font_xl = font_bold = font = ImageFont.load_default()
+        
+    maps_to_plot = [
+        ("soc_prediction_10m.tif", "soc_prediction_map.png", "Percent Organic Carbon"),
+        ("soc_uncertainty_10m.tif", "soc_uncertainty_map.png", "SOC Uncertainty"),
+        ("soc_stock_tCha_10m.tif", "soc_stock_map.png", "SOC Stock (t C/ha)"),
+        ("dtm_10m.tif", "dtm_map.png", "Digital Terrain Model (m)")
+    ]
+    
+    c_red = (255, 60, 60, 200)
+    c_yel = (255, 230, 60, 200)
+    c_grn = (60, 180, 60, 200)
+    
+    for tif_key, png_name, title in maps_to_plot:
+        tif_path = found.get(tif_key) if tif_key != "soc_stock_tCha_10m.tif" else os.path.join(output_dir, "soc_stock_tCha_10m.tif")
+        if tif_path and os.path.exists(tif_path):
+            try:
+                import rasterio
+                import numpy as np
+                with rasterio.open(tif_path) as src:
+                    data = src.read(1)
+                    nodata = src.nodata
+                    transform = src.transform
+                    px_x, px_y = abs(transform[0]), abs(transform[4])
+                    px_ha = (px_x * px_y) / 10000.0
+                    valid_mask = (data != nodata) & ~np.isnan(data.astype(float)) if nodata is not None else ~np.isnan(data.astype(float))
+                
+                valid_data = data[valid_mask]
+                if len(valid_data) == 0:
+                    continue
+                
+                labeled_mask, num_features = label(valid_mask)
+                objects = find_objects(labeled_mask)
+                
+                tile_idx = 0
+                for i, slice_obj in enumerate(objects):
+                    if slice_obj is None: continue
+                    
+                    tile_num = i + 1
+                    tile_mask = labeled_mask[slice_obj] == tile_num
+                    
+                    if np.sum(tile_mask) < 100:  # Ignore tiny noise fragments
+                        continue
+                        
+                    tile_data = data[slice_obj].copy()
+                    tile_idx += 1
+                
+                    if 'soc_prediction' in png_name or 'soc_uncertainty' in png_name:
+                        b1, b2 = 0.50, 0.75
+                        l_txt = ['Low (<0.50%)', 'Medium (0.50-0.75%)', 'High (>0.75%)']
+                    elif 'soc_stock' in png_name:
+                        b1, b2 = np.percentile(valid_data, [33, 66])  # Global percentiles
+                        l_txt = [f'Low (<{b1:.2f} tC)', f'Medium ({b1:.2f}-{b2:.2f})', f'High (>{b2:.2f} tC)']
+                    else:
+                        b1, b2 = np.percentile(valid_data, [33, 66])
+                        l_txt = [f'Low (<{b1:.1f})', f'Medium ({b1:.1f}-{b2:.1f})', f'High (>{b2:.1f})']
+    
+                    m_low_raw = tile_data < b1
+                    m_med_raw = (tile_data >= b1) & (tile_data <= b2)
+                    m_hi_raw = tile_data > b2
+                    
+                    a_low, a_med, a_hi = np.sum(m_low_raw[tile_mask])*px_ha, np.sum(m_med_raw[tile_mask])*px_ha, np.sum(m_hi_raw[tile_mask])*px_ha
+                    tot = np.sum(tile_mask)
+                    p_low, p_med, p_hi = (np.sum(m_low_raw[tile_mask])/tot)*100, (np.sum(m_med_raw[tile_mask])/tot)*100, (np.sum(m_hi_raw[tile_mask])/tot)*100
+    
+                    base_name = png_name.replace(".png", f"_tile_{tile_idx}")
+                    
+                    # Fetch basemap for this tile exactly once
+                    rmin, rmax = slice_obj[0].start, slice_obj[0].stop - 1
+                    cmin, cmax = slice_obj[1].start, slice_obj[1].stop - 1
+                    
+                    tile_h = rmax - rmin + 1
+                    tile_w = cmax - cmin + 1
+                    
+                    minx, maxy = transform * (cmin, rmin)
+                    maxx, miny = transform * (cmax + 1, rmax + 1)
+                    
+                    transformer = Transformer.from_crs(f"EPSG:{epsg_code}", "EPSG:3857", always_xy=True)
+                    wm_minx, wm_miny = transformer.transform(minx, miny)
+                    wm_maxx, wm_maxy = transformer.transform(maxx, maxy)
+                    
+                    try:
+                        # Grab max quality basemap (zoom=18 instead of 16 for better clarity)
+                        img_basemap, ext = cx.bounds2img(wm_minx, wm_miny, wm_maxx, wm_maxy, zoom=18, source=cx.providers.Esri.WorldImagery)
+                        bg_orig = Image.fromarray(img_basemap).convert("RGBA")
+                    except Exception as e:
+                        console.log(f"  [yellow]⚠ Basemap fetch failed: {e}[/yellow]")
+                        bg_orig = Image.new('RGBA', (tile_w, tile_h), (255, 255, 255, 255))
+
+                    for is_smooth, suffix in [(False, ""), (True, "_smooth")]:
+                        bg_w, bg_h = 2400, 1800
+                        pad = 120
+                        aw, ah = bg_w - 2*pad, bg_h - 2*pad
+                        
+                        if is_smooth:
+                            invalid_mask = ~tile_mask
+                            if np.any(invalid_mask):
+                                indices = distance_transform_edt(invalid_mask, return_distances=False, return_indices=True)
+                                tile_data_filled = tile_data[tuple(indices)]
+                            else:
+                                tile_data_filled = tile_data
+                                
+                            smoothed_data = gaussian_filter(tile_data_filled, sigma=1.5)
+                            m_low = smoothed_data < b1
+                            m_med = (smoothed_data >= b1) & (smoothed_data <= b2)
+                            m_hi = smoothed_data > b2
+                        else:
+                            m_low = m_low_raw
+                            m_med = m_med_raw
+                            m_hi = m_hi_raw
+                            
+                        overlay = np.zeros((tile_data.shape[0], tile_data.shape[1], 4), dtype=np.uint8)
+                        R, G, B, A = overlay[..., 0], overlay[..., 1], overlay[..., 2], overlay[..., 3]
+                        
+                        cl = tile_mask & m_low; R[cl], G[cl], B[cl], A[cl] = c_red[0], c_red[1], c_red[2], c_red[3]
+                        cm = tile_mask & m_med; R[cm], G[cm], B[cm], A[cm] = c_yel[0], c_yel[1], c_yel[2], c_yel[3]
+                        ch = tile_mask & m_hi;  R[ch], G[ch], B[ch], A[ch] = c_grn[0], c_grn[1], c_grn[2], c_grn[3]
+        
+                        overlay_img = Image.fromarray(overlay, mode='RGBA')
+                        
+                        # Resize cleanly to canvas dimensions preserving base resolution!
+                        map_w, map_h = tile_w, tile_h
+                        scale = min(aw / map_w, ah / map_h)
+                        nw, nh = int(map_w * scale), int(map_h * scale)
+                        
+                        bg_highres = bg_orig.resize((nw, nh), resample=Image.LANCZOS)
+                        overlay_highres = overlay_img.resize((nw, nh), resample=Image.NEAREST)
+                        
+                        # Composite onto basemap
+                        map_res = bg_highres.copy()
+                        map_res.alpha_composite(overlay_highres)
+                        
+                        canvas = Image.new('RGBA', (bg_w, bg_h), (255, 255, 255, 255))
+                        canvas.paste(map_res, ((bg_w - nw)//2, (bg_h - nh)//2))
+        
+                        draw = ImageDraw.Draw(canvas)
+                        draw_title = f"{title} - Tile {tile_idx}" + (" (Smoothed)" if suffix else "")
+                        draw.text((pad, pad - 80), draw_title, fill='black', font=font_xl)
+                        
+                        lx, ly = pad, bg_h - pad - 200
+                        draw.rectangle([lx, ly, lx + 650, ly + 200], outline='black', fill='white', width=3)
+                        draw.text((lx + 20, ly + 15), 'Legend', fill='black', font=font_bold)
+                        
+                        y = 65
+                        legend = [
+                            (c_red, f"{l_txt[0]}, Area - {a_low:.2f} ha ({p_low:.1f}%)"),
+                            (c_yel, f"{l_txt[1]}, Area - {a_med:.2f} ha ({p_med:.1f}%)"),
+                            (c_grn, f"{l_txt[2]}, Area - {a_hi:.2f} ha ({p_hi:.1f}%)")
+                        ]
+                        for c, t in legend:
+                            draw.rectangle([lx+20, ly+y, lx+80, ly+y+40], fill=c[:3], outline='black', width=2)
+                            draw.text((lx+100, ly+y+5), t, fill='black', font=font)
+                            y += 50
+        
+                        draw.rectangle([20, 20, bg_w - 20, bg_h - 20], outline='gray', width=4)
+                        
+                        nx, ny = bg_w - pad - 80, pad + 20
+                        draw.line([(nx, ny), (nx, ny-60)], fill='black', width=6)
+                        draw.polygon([(nx, ny-80), (nx-15, ny-40), (nx+15, ny-40)], fill='black')
+                        draw.text((nx-15, ny+15), 'N', fill='black', font=font_bold)
+        
+                        sx, sy = bg_w - pad - 250, pad + 150
+                        draw.line([(sx, sy), (sx+200, sy)], fill='black', width=4)
+                        draw.line([(sx, sy-10), (sx, sy+10)], fill='black', width=4)
+                        draw.line([(sx+200, sy-10), (sx+200, sy+10)], fill='black', width=4)
+                        draw.text((sx-10, sy-50), '0', fill='black', font=font)
+                        draw.text((sx+80, sy-50), f'{int(200 * px_x * (1/scale))} m', fill='black', font=font)
+        
+                        canvas = canvas.convert('RGB')
+                        
+                        out_name = base_name + suffix
+                        png_path = os.path.join(output_dir, f"{out_name}.png")
+                        canvas.save(png_path)
+                        
+                        if suffix == "":
+                            pdf_path = os.path.join(output_dir, f"{out_name}.pdf")
+                            canvas.save(pdf_path, 'PDF', resolution=300.0)
+                        
+                        console.log(f"  ✓ {out_name}.png" + (" / .pdf" if suffix == "" else ""))
+                        generated += 1
+            except Exception as e:
+                console.log(f"  ✗ Failed to generate {png_name}: {e}")
+                
+    if generated > 0:
+        elapsed = time.time() - start
+        state.mark_done(step_name, os.path.join(output_dir, "soc_prediction_map_tile_1.png"), elapsed)
+        console.log(f"[bold green]✓ Generated {generated} cartographic visualizations[/bold green]" if HAS_RICH else f"✓ Generated {generated} cartographic visualizations")
 
 def main():
     parser = argparse.ArgumentParser(
@@ -719,11 +961,14 @@ Examples:
     # Stage 3: Compliance metadata
     generate_compliance_metadata(found, output_dir, args.epsg, state, args.project_name, args.project_id)
 
-    # Stage 4: HTML report
-    generate_html_report(found, output_dir, state, args.project_name)
+    # Stage 4: HTML report and Visualizations
+    if not args.dry_run:
+        generate_html_report(found, output_dir, state, args.project_name)
+        generate_visualizations(found, output_dir, args.epsg, state)
 
     # Stage 5: Package submission
-    package_submission(found, output_dir, state, args.project_name)
+    if not args.dry_run:
+        package_submission(found, output_dir, state, args.project_name)
 
     total = time.time() - pipeline_start
     console.print("")

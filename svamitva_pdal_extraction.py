@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """
-TERRA.AI — Phase 2: World-Class Terrain Extraction Pipeline
+TERRA.AI - Phase 2: World-Class Terrain Extraction Pipeline
 ============================================================
 Processes SVAMITVA .laz point cloud data into production-grade
 DTM, hydrological derivatives, GPS sampling manifests, and
 synthetic SOC datasets for VM0042 compliance workflows.
 
 Features:
-  • Rich CLI with live progress dashboard
-  • Real-time PDAL output streaming (no silent black holes)
-  • PARALLEL per-tile processing (--workers N, default 3)
-  • Checkpoint/resume system (re-runs skip completed work)
-  • Dry-run mode (--dry-run) — validates setup without processing
-  • Memory & VRAM monitoring at every stage
-  • Robust error handling with retries
-  • Auto-validation of every raster output
-  • Final summary report with full pipeline stats
+  * Rich CLI with live progress dashboard
+  * Real-time PDAL output streaming (no silent black holes)
+  * PARALLEL per-tile processing (--workers N, default 3)
+  * Checkpoint/resume system (re-runs skip completed work)
+  * Dry-run mode (--dry-run) - validates setup without processing
+  * Memory & VRAM monitoring at every stage
+  * Robust error handling with retries
+  * Auto-validation of every raster output
+  * Final summary report with full pipeline stats
 """
 
 import os
@@ -28,17 +28,16 @@ import time
 import zipfile
 import shutil
 import threading
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import timedelta
 from pathlib import Path
 
 import numpy as np
 import rasterio
 from rasterio.transform import from_origin
-from rasterio.merge import merge as rasterio_merge
 from pyproj import Transformer
 
-# ─── Optional dependencies with graceful fallback ───────────────────────────
+# --- Optional dependencies with graceful fallback ---------------------------
 try:
     import torch
     HAS_TORCH = True
@@ -67,7 +66,7 @@ try:
 except ImportError:
     HAS_RICH = False
 
-# ─── Console Setup ──────────────────────────────────────────────────────────
+# --- Console Setup ----------------------------------------------------------
 if HAS_RICH:
     console = Console()
 else:
@@ -82,13 +81,13 @@ else:
             text = " ".join(str(a) for a in args)
             print(f"[{ts}] {text}")
         def rule(self, title="", **kwargs):
-            print(f"\n{'─'*20} {title} {'─'*20}")
+            print(f"\n{'-'*20} {title} {'-'*20}")
     console = _FallbackConsole()
 
 
-# ═══════════════════════════════════════════════════════════════════════════
+# ===========================================================================
 # UTILITY FUNCTIONS
-# ═══════════════════════════════════════════════════════════════════════════
+# ===========================================================================
 
 def fmt_size(nbytes):
     """Format bytes into human-readable string."""
@@ -113,62 +112,78 @@ def detect_laz_crs(laz_path):
     try:
         cmd = ["pdal", "info", "--metadata", laz_path]
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=120)
-        if result.returncode != 0:
-            # Fallback: try to read just the summary for coordinate ranges
-            cmd2 = ["pdal", "info", "--summary", laz_path]
-            result = subprocess.run(cmd2, capture_output=True, text=True, timeout=120)
         
+        # We always want the summary for bbox heuristics if metadata fails or is incomplete
+        cmd_sum = ["pdal", "info", "--summary", laz_path]
+        res_sum = subprocess.run(cmd_sum, capture_output=True, text=True, timeout=120)
+        
+        info = {}
         if result.returncode == 0 and result.stdout.strip():
             info = json.loads(result.stdout)
+        
+        summary_info = {}
+        if res_sum.returncode == 0 and res_sum.stdout.strip():
+            summary_info = json.loads(res_sum.stdout)
+
+        # 1. Try to get SRS from metadata
+        metadata = info.get("metadata", {})
+        srs = metadata.get("srs", {})
+        if isinstance(srs, dict):
+            wkt = srs.get("wkt", "") or srs.get("compoundwkt", "")
+            if wkt:
+                if "GEOGCS" in wkt or "GEOGRAPHIC" in wkt.upper():
+                    console.log(f"  CRS detected from header: Geographic (WGS84)")
+                    return 4326
+                elif "PROJCS" in wkt or "PROJECTED" in wkt.upper():
+                    import re
+                    epsg_match = re.search(r'AUTHORITY\["EPSG","(\d+)"\]', wkt)
+                    if epsg_match:
+                        epsg = int(epsg_match.group(1))
+                        console.log(f"  CRS detected from header: EPSG:{epsg}")
+                        return epsg
+
+        # 2. Heuristic check from coordinate ranges
+        # Check both metadata bbox and summary bbox
+        bbox = metadata.get("bbox", summary_info.get("summary", {}).get("bbox", {}))
+        if not isinstance(bbox, dict): bbox = {}
+        
+        # Try different bbox locations PDAL might use
+        native_bbox = bbox.get("native", bbox)
+        if not isinstance(native_bbox, dict): native_bbox = {}
+        
+        mx, my, MX, MY = None, None, None, None
+        if "minx" in native_bbox:
+            mx, my, MX, MY = native_bbox.get("minx"), native_bbox.get("miny"), native_bbox.get("maxx"), native_bbox.get("maxy")
+        elif "min_x" in native_bbox:
+            mx, my, MX, MY = native_bbox.get("min_x"), native_bbox.get("min_y"), native_bbox.get("max_x"), native_bbox.get("max_y")
+
+        if mx is not None and not (mx == 0 and MX == 0):
+            # India context: Lon [68, 98], Lat [8, 38]
+            # Geographic (EPSG:4326) range check
+            # Lon 60-100 is almost certainly WGS84 for India point clouds
+            # But the user specifically mentioned [12, 85]. 
+            # 12 is Lat (South India), 85 is Lon (East India).
+            # If coordinates fall in a range like 12-85, it's degrees.
+            is_geographic = False
+            if -180 <= mx <= 180 and -180 <= MX <= 180 and -90 <= my <= 90 and -90 <= MY <= 90:
+                # Strong heuristic: values in [12, 85] range
+                if (12 <= mx <= 85) and (12 <= my <= 85):
+                            console.log(f"  CRS heuristic: values ({mx:.4f}) in expected India geographic range [12, 85] → Geographic (EPSG:4326)")
+                            is_geographic = True
+                elif 60 <= mx <= 100:
+                    console.log(f"  CRS heuristic: longitude ({mx:.4f}) in India range [60, 100] → Geographic (EPSG:4326)")
+                    is_geographic = True
+                else:
+                    console.log(f"  CRS heuristic: small values → Geographic (EPSG:4326)")
+                    is_geographic = True
             
-            # Try to get SRS from metadata
-            metadata = info.get("metadata", {})
-            srs = metadata.get("srs", {})
-            
-            # Check for WKT or authority-based CRS
-            if isinstance(srs, dict):
-                wkt = srs.get("wkt", "") or srs.get("compoundwkt", "")
-                if wkt:
-                    # Check if it's a geographic CRS
-                    if "GEOGCS" in wkt or "GEOGRAPHIC" in wkt.upper():
-                        console.log(f"  CRS detected from header: Geographic (WGS84)")
-                        return 4326
-                    elif "PROJCS" in wkt or "PROJECTED" in wkt.upper():
-                        # Try to extract EPSG from WKT
-                        import re
-                        epsg_match = re.search(r'AUTHORITY\["EPSG","(\d+)"\]', wkt)
-                        if epsg_match:
-                            epsg = int(epsg_match.group(1))
-                            console.log(f"  CRS detected from header: EPSG:{epsg}")
-                            return epsg
-            
-            # Fallback: check coordinate ranges from summary/stats
-            summary = info.get("summary", info.get("stats", {}))
-            bbox = summary.get("bbox", {})
-            native_bbox = bbox.get("native", bbox.get("EPSG:4326", {}))
-            if isinstance(native_bbox, dict) and "bbox" in native_bbox:
-                native_bbox = native_bbox["bbox"]
-            
-            if isinstance(native_bbox, dict):
-                minx = native_bbox.get("minx", native_bbox.get("min_x", 0))
-                maxx = native_bbox.get("maxx", native_bbox.get("max_x", 0))
-                miny = native_bbox.get("miny", native_bbox.get("min_y", 0))
-                maxy = native_bbox.get("maxy", native_bbox.get("max_y", 0))
-            else:
-                minx = maxx = miny = maxy = 0
-            
-            # Heuristic: if coordinates look like degrees → geographic
-            if -180 <= minx <= 180 and -180 <= maxx <= 180 and -90 <= miny <= 90 and -90 <= maxy <= 90:
-                console.log(f"  CRS heuristic: coordinates in degree range ({minx:.4f}, {miny:.4f}) → Geographic (EPSG:4326)")
+            if is_geographic:
                 return 4326
             else:
-                console.log(f"  CRS heuristic: coordinates in meter range ({minx:.1f}, {miny:.1f}) → assumed projected")
-                return None  # Assume already in target CRS
-    
-    except (subprocess.TimeoutExpired, json.JSONDecodeError, Exception) as e:
-        console.log(f"  [yellow]⚠ CRS detection failed: {e}[/yellow]" if HAS_RICH else f"  ⚠ CRS detection failed: {e}")
-    
-    return None  # Unknown — will use override_srs fallback
+                console.log(f"  CRS heuristic: large values ({mx:.1f}) → assumed projected")
+                return None
+    except Exception as e:
+        console.log(f"  [yellow]WARN CRS detection error: {e}[/yellow]")
 
 
 def fmt_duration(seconds):
@@ -208,7 +223,7 @@ def run_subprocess_streamed(cmd, label="Process", retries=2):
     Retries on failure. Returns (success, elapsed_seconds).
     """
     for attempt in range(1, retries + 1):
-        console.log(f"[bold cyan]▶ {label}[/bold cyan] (attempt {attempt}/{retries})" if HAS_RICH else f"▶ {label} (attempt {attempt}/{retries})")
+        console.log(f"[bold cyan]RUN {label}[/bold cyan] (attempt {attempt}/{retries})" if HAS_RICH else f"RUN {label} (attempt {attempt}/{retries})")
 
         start = time.time()
         last_heartbeat = start
@@ -235,14 +250,14 @@ def run_subprocess_streamed(cmd, label="Process", retries=2):
                 elif proc.poll() is not None:
                     break
                 else:
-                    # No output — emit heartbeat every 30s
+                    # No output - emit heartbeat every 30s
                     now = time.time()
                     if now - last_heartbeat > 30:
                         elapsed = fmt_duration(now - start)
                         ram = get_ram_usage()
                         console.log(
-                            f"  [yellow]♥ Still running... {elapsed} elapsed | RAM: {ram}[/yellow]"
-                            if HAS_RICH else f"  ♥ Still running... {elapsed} elapsed | RAM: {ram}"
+                            f"  [yellow]* Still running... {elapsed} elapsed | RAM: {ram}[/yellow]"
+                            if HAS_RICH else f"  * Still running... {elapsed} elapsed | RAM: {ram}"
                         )
                         last_heartbeat = now
                     time.sleep(1)
@@ -250,26 +265,26 @@ def run_subprocess_streamed(cmd, label="Process", retries=2):
             elapsed = time.time() - start
             if proc.returncode == 0:
                 console.log(
-                    f"[bold green]✓ {label} complete[/bold green] in {fmt_duration(elapsed)}"
-                    if HAS_RICH else f"✓ {label} complete in {fmt_duration(elapsed)}"
+                    f"[bold green]OK {label} complete[/bold green] in {fmt_duration(elapsed)}"
+                    if HAS_RICH else f"OK {label} complete in {fmt_duration(elapsed)}"
                 )
                 return True, elapsed
             else:
                 console.log(
-                    f"[bold red]✗ {label} failed[/bold red] (exit code {proc.returncode})"
-                    if HAS_RICH else f"✗ {label} failed (exit code {proc.returncode})"
+                    f"[bold red]FAIL {label} failed[/bold red] (exit code {proc.returncode})"
+                    if HAS_RICH else f"FAIL {label} failed (exit code {proc.returncode})"
                 )
 
         except FileNotFoundError:
             console.log(
-                f"[bold red]✗ Command not found: {cmd[0]}[/bold red]"
-                if HAS_RICH else f"✗ Command not found: {cmd[0]}"
+                f"[bold red]FAIL Command not found: {cmd[0]}[/bold red]"
+                if HAS_RICH else f"FAIL Command not found: {cmd[0]}"
             )
             return False, 0
         except Exception as e:
             console.log(
-                f"[bold red]✗ {label} error: {e}[/bold red]"
-                if HAS_RICH else f"✗ {label} error: {e}"
+                f"[bold red]FAIL {label} error: {e}[/bold red]"
+                if HAS_RICH else f"FAIL {label} error: {e}"
             )
 
         if attempt < retries:
@@ -285,7 +300,7 @@ def validate_raster(path, label="Raster", expected_crs_epsg=None):
     Checks: file exists, readable, has CRS, has data, plausible value ranges.
     """
     if not os.path.exists(path):
-        console.log(f"[bold red]✗ VALIDATION FAILED: {label} not found at {path}[/bold red]" if HAS_RICH else f"✗ VALIDATION FAILED: {label} not found at {path}")
+        console.log(f"[bold red]FAIL VALIDATION FAILED: {label} not found at {path}[/bold red]" if HAS_RICH else f"FAIL VALIDATION FAILED: {label} not found at {path}")
         return None
 
     try:
@@ -325,25 +340,25 @@ def validate_raster(path, label="Raster", expected_crs_epsg=None):
             if len(valid_data) == 0:
                 issues.append("No valid pixels!")
             if src.width <= 2 or src.height <= 2:
-                issues.append(f"Degenerate raster ({src.width}x{src.height}) — likely CRS/reprojection failure")
+                issues.append(f"Degenerate raster ({src.width}x{src.height}) - likely CRS/reprojection failure")
 
             stats["issues"] = issues
-            status = "[bold green]✓ VALID[/bold green]" if not issues else f"[bold yellow]⚠ {len(issues)} issue(s)[/bold yellow]"
+            status = "[bold green]OK VALID[/bold green]" if not issues else f"[bold yellow]WARN {len(issues)} issue(s)[/bold yellow]"
             if not HAS_RICH:
-                status = "✓ VALID" if not issues else f"⚠ {len(issues)} issue(s)"
+                status = "OK VALID" if not issues else f"WARN {len(issues)} issue(s)"
 
             console.log(f"  {status} {label}: {stats['dimensions']}, {stats['coverage']} coverage, range [{stats['min']} – {stats['max']}]")
             for issue in issues:
-                console.log(f"    [yellow]⚠ {issue}[/yellow]" if HAS_RICH else f"    ⚠ {issue}")
+                console.log(f"    [yellow]WARN {issue}[/yellow]" if HAS_RICH else f"    WARN {issue}")
 
             return stats
 
     except Exception as e:
-        console.log(f"[bold red]✗ VALIDATION ERROR for {label}: {e}[/bold red]" if HAS_RICH else f"✗ VALIDATION ERROR for {label}: {e}")
+        console.log(f"[bold red]FAIL VALIDATION ERROR for {label}: {e}[/bold red]" if HAS_RICH else f"FAIL VALIDATION ERROR for {label}: {e}")
         return None
 
 
-# ─── Pipeline State (Checkpoint / Resume) ───────────────────────────────────
+# --- Pipeline State (Checkpoint / Resume) -----------------------------------
 
 class PipelineState:
     """Tracks completed pipeline steps for checkpoint/resume."""
@@ -370,7 +385,7 @@ class PipelineState:
         if step_name not in self.state["completed_steps"]:
             return False
         if output_path and not os.path.exists(output_path):
-            # File was deleted — mark step as incomplete
+            # File was deleted - mark step as incomplete
             del self.state["completed_steps"][step_name]
             self.save()
             return False
@@ -388,9 +403,9 @@ class PipelineState:
         return self.state.get("timings", {})
 
 
-# ═══════════════════════════════════════════════════════════════════════════
+# ===========================================================================
 # PIPELINE STAGES
-# ═══════════════════════════════════════════════════════════════════════════
+# ===========================================================================
 
 def print_hardware_summary():
     """Print a rich hardware summary at pipeline startup."""
@@ -414,9 +429,9 @@ def print_hardware_summary():
         rows.append(("CUDA", torch.version.cuda or "Yes"))
         rows.append(("PyTorch", torch.__version__))
     elif HAS_TORCH:
-        rows.append(("GPU", f"No CUDA GPU detected — CPU fallback (PyTorch {torch.__version__})"))
+        rows.append(("GPU", f"No CUDA GPU detected - CPU fallback (PyTorch {torch.__version__})"))
     else:
-        rows.append(("GPU", "PyTorch not installed — CPU-only mode"))
+        rows.append(("GPU", "PyTorch not installed - CPU-only mode"))
 
     if HAS_RICH:
         table = Table(box=box.SIMPLE, show_header=False, padding=(0, 2))
@@ -444,9 +459,9 @@ def preflight_checks():
     for tool, install_hint in tools.items():
         found = check_tool_on_path(tool)
         if found:
-            console.log(f"[bold green]✓[/bold green] {tool} found" if HAS_RICH else f"✓ {tool} found")
+            console.log(f"[bold green]OK[/bold green] {tool} found" if HAS_RICH else f"OK {tool} found")
         else:
-            console.log(f"[bold red]✗ {tool} NOT FOUND[/bold red] — {install_hint}" if HAS_RICH else f"✗ {tool} NOT FOUND — {install_hint}")
+            console.log(f"[bold red]FAIL {tool} NOT FOUND[/bold red] - {install_hint}" if HAS_RICH else f"FAIL {tool} NOT FOUND - {install_hint}")
             all_ok = False
 
     if not all_ok:
@@ -470,7 +485,7 @@ def extract_zips(input_dir, state):
     for zf in zip_files:
         step_name = f"extract_{os.path.basename(zf)}"
         if state.is_done(step_name):
-            console.log(f"[dim]⏭ Already extracted: {os.path.basename(zf)}[/dim]" if HAS_RICH else f"⏭ Already extracted: {os.path.basename(zf)}")
+            console.log(f"[dim]SKIP Already extracted: {os.path.basename(zf)}[/dim]" if HAS_RICH else f"SKIP Already extracted: {os.path.basename(zf)}")
             continue
 
         zf_size = fmt_size(os.path.getsize(zf))
@@ -499,13 +514,13 @@ def extract_zips(input_dir, state):
                 else:
                     console.log(f"  Extracting all {len(members)} files...")
                     z.extractall(input_dir)
-                    console.log(f"  ✓ Extracted {len(members)} files")
+                    console.log(f"  OK Extracted {len(members)} files")
 
             elapsed = time.time() - start
             state.mark_done(step_name, elapsed=elapsed)
-            console.log(f"[bold green]✓[/bold green] Extracted in {fmt_duration(elapsed)}" if HAS_RICH else f"✓ Extracted in {fmt_duration(elapsed)}")
+            console.log(f"[bold green]OK[/bold green] Extracted in {fmt_duration(elapsed)}" if HAS_RICH else f"OK Extracted in {fmt_duration(elapsed)}")
         except Exception as e:
-            console.log(f"[bold red]✗ Failed to extract {os.path.basename(zf)}: {e}[/bold red]" if HAS_RICH else f"✗ Failed to extract {os.path.basename(zf)}: {e}")
+            console.log(f"[bold red]FAIL Failed to extract {os.path.basename(zf)}: {e}[/bold red]" if HAS_RICH else f"FAIL Failed to extract {os.path.basename(zf)}: {e}")
 
 
 def _process_single_tile(laz_file, tile_dir, epsg_code, resolution):
@@ -514,7 +529,7 @@ def _process_single_tile(laz_file, tile_dir, epsg_code, resolution):
     Designed for parallel execution via ProcessPoolExecutor.
 
     NOTE: This function must NOT use console (Rich), PipelineState, or any
-    shared mutable state — it runs in a separate process. Uses print() for
+    shared mutable state - it runs in a separate process. Uses print() for
     worker output and returns results for the main process to handle.
 
     Returns: (tile_dtm_path, success, elapsed, tile_name, error_msg)
@@ -524,14 +539,31 @@ def _process_single_tile(laz_file, tile_dir, epsg_code, resolution):
 
     start = time.time()
     try:
-        # ── Detect native CRS ──
+        # -- Detect native CRS --
         native_epsg = detect_laz_crs(laz_file)
+        
+        # fallback for unknown CRS
+        if native_epsg is None:
+             print(f"  [{tile_name}] WARN Native CRS unknown. Attempting coordinate range check...")
+             # Quick check using pdal info --summary
+             cmd_sum = ["pdal", "info", "--summary", laz_file]
+             res_sum = subprocess.run(cmd_sum, capture_output=True, text=True, timeout=30)
+             if res_sum.returncode == 0:
+                 sum_info = json.loads(res_sum.stdout)
+                 bbox = sum_info.get("summary", {}).get("bbox", {})
+                 mx = bbox.get("minx", 0)
+                 if 12 <= mx <= 85:
+                     native_epsg = 4326
+                     print(f"  [{tile_name}] → Heuristic match: assuming Geographic (EPSG:4326)")
+                 else:
+                     print(f"  [{tile_name}] → Heuristic inconclusive: assuming native match to target EPSG:{epsg_code}")
+
         needs_reprojection = (native_epsg is not None and native_epsg != epsg_code)
 
         if needs_reprojection:
-            print(f"  [{tile_name}] ↻ Reprojecting EPSG:{native_epsg} → EPSG:{epsg_code}")
+            print(f"  [{tile_name}] REPROJ Reprojecting EPSG:{native_epsg} → EPSG:{epsg_code}")
 
-        # ── Build PDAL pipeline stages ──
+        # -- Build PDAL pipeline stages --
         stages = [laz_file]
 
         if needs_reprojection:
@@ -568,23 +600,46 @@ def _process_single_tile(laz_file, tile_dir, epsg_code, resolution):
         with open(pipeline_json, 'w') as f:
             json.dump(pipeline, f)
 
-        # ── Run PDAL ──
-        print(f"  [{tile_name}] ▶ Starting PDAL SMRF+DTM...")
-        proc = subprocess.run(
-            ["pdal", "pipeline", pipeline_json],
-            capture_output=True, text=True, timeout=7200,  # 2h timeout per tile
-        )
+        # -- Run PDAL --
+        print(f"  [{tile_name}] RUN Starting PDAL SMRF+DTM...")
+        pdal_log = os.path.join(tile_dir, f"pdal_log_{tile_name}.txt")
+        with open(pdal_log, 'w') as log_f:
+            proc = subprocess.run(
+                ["pdal", "pipeline", pipeline_json],
+                stdout=log_f, stderr=subprocess.STDOUT, text=True, timeout=7200,
+            )
 
         elapsed = time.time() - start
 
         if proc.returncode == 0:
             # Quick validation: file exists and isn't trivially small
             if os.path.exists(tile_dtm_path) and os.path.getsize(tile_dtm_path) > 1000:
-                print(f"  [{tile_name}] ✓ Done in {elapsed:.0f}s ({os.path.getsize(tile_dtm_path) / 1e6:.1f} MB)")
+                # Robust Coordinate Check:
+                # If target is UTM (e.g. 32644), minx should be > 1000 (usually 100k+)
+                # if target is WGS84, it should be in [12, 85]
+                coordinate_ok = True
+                with rasterio.open(tile_dtm_path) as src:
+                    tm_mx = src.bounds.left
+                    if epsg_code > 3000: # Heuristic for projected
+                        if -180 <= tm_mx <= 180:
+                             print(f"  [{tile_name}] FAIL CRITICAL ERROR: Output in degrees but CRS is EPSG:{epsg_code}")
+                             coordinate_ok = False
+                    elif epsg_code == 4326:
+                        if abs(tm_mx) > 180:
+                             print(f"  [{tile_name}] FAIL CRITICAL ERROR: Output in meters but CRS is WGS84")
+                             coordinate_ok = False
+                
+                if not coordinate_ok:
+                    if os.path.exists(tile_dtm_path): os.remove(tile_dtm_path)
+                    return (tile_dtm_path, False, elapsed, tile_name, "Coordinate system mismatch detected in output")
+
+                print(f"  [{tile_name}] OK Done in {elapsed:.0f}s ({os.path.getsize(tile_dtm_path) / 1e6:.1f} MB)")
+                try: os.remove(pdal_log)
+                except OSError: pass
                 return (tile_dtm_path, True, elapsed, tile_name, None)
             else:
                 msg = f"Output file missing or too small ({os.path.getsize(tile_dtm_path) if os.path.exists(tile_dtm_path) else 0} bytes)"
-                print(f"  [{tile_name}] ✗ {msg}")
+                print(f"  [{tile_name}] FAIL {msg}")
                 # Clean up degenerate file
                 if os.path.exists(tile_dtm_path):
                     try:
@@ -593,24 +648,30 @@ def _process_single_tile(laz_file, tile_dir, epsg_code, resolution):
                         pass
                 return (tile_dtm_path, False, elapsed, tile_name, msg)
         else:
-            stderr_snippet = (proc.stderr or "")[:500]
-            print(f"  [{tile_name}] ✗ PDAL failed (exit {proc.returncode}): {stderr_snippet}")
+            stderr_snippet = ""
+            try:
+                with open(pdal_log, 'r') as log_f:
+                    lines = log_f.readlines()
+                    stderr_snippet = "".join(lines[-10:])[-500:]
+            except Exception:
+                pass
+            print(f"  [{tile_name}] FAIL PDAL failed (exit {proc.returncode}): {stderr_snippet}")
             return (tile_dtm_path, False, elapsed, tile_name, f"PDAL exit {proc.returncode}")
 
     except subprocess.TimeoutExpired:
         elapsed = time.time() - start
-        print(f"  [{tile_name}] ✗ PDAL timed out after {elapsed:.0f}s")
+        print(f"  [{tile_name}] FAIL PDAL timed out after {elapsed:.0f}s")
         return (tile_dtm_path, False, elapsed, tile_name, "Timeout after 2 hours")
     except Exception as e:
         elapsed = time.time() - start
-        print(f"  [{tile_name}] ✗ Error: {e}")
+        print(f"  [{tile_name}] FAIL Error: {e}")
         return (tile_dtm_path, False, elapsed, tile_name, str(e))
 
 
 def run_pdal_pipeline(input_dir, output_dir, epsg_code, resolution, state, num_workers=3, dry_run=False):
     """
     Process .laz/.las files into a high-res DTM.
-    Uses PARALLEL per-tile processing with ProcessPoolExecutor.
+    Uses PARALLEL per-tile processing with ThreadPoolExecutor.
     Each file → individual DTM → mosaic.
     """
     os.makedirs(output_dir, exist_ok=True)
@@ -618,7 +679,7 @@ def run_pdal_pipeline(input_dir, output_dir, epsg_code, resolution, state, num_w
 
     # Check checkpoint
     if state.is_done("dtm_generation", dtm_1m_path):
-        console.log(f"[dim]⏭ DTM already exists — skipping (use --force to override)[/dim]" if HAS_RICH else "⏭ DTM already exists — skipping (use --force to override)")
+        console.log(f"[dim]SKIP DTM already exists - skipping (use --force to override)[/dim]" if HAS_RICH else "SKIP DTM already exists - skipping (use --force to override)")
         return dtm_1m_path
 
     # Extract zips first
@@ -631,7 +692,7 @@ def run_pdal_pipeline(input_dir, output_dir, epsg_code, resolution, state, num_w
     laz_files = list(set(laz_files))  # deduplicate
 
     if not laz_files:
-        console.log(f"[bold red]✗ No .laz/.las files found in {input_dir} (even after extraction)[/bold red]" if HAS_RICH else f"✗ No .laz/.las files found in {input_dir}")
+        console.log(f"[bold red]FAIL No .laz/.las files found in {input_dir} (even after extraction)[/bold red]" if HAS_RICH else f"FAIL No .laz/.las files found in {input_dir}")
         return None
 
     console.log(f"Found [bold]{len(laz_files)}[/bold] point cloud files" if HAS_RICH else f"Found {len(laz_files)} point cloud files")
@@ -639,12 +700,12 @@ def run_pdal_pipeline(input_dir, output_dir, epsg_code, resolution, state, num_w
     for f in laz_files:
         fsize = os.path.getsize(f)
         total_size += fsize
-        console.log(f"  • {os.path.basename(f)} ({fmt_size(fsize)})")
+        console.log(f"  * {os.path.basename(f)} ({fmt_size(fsize)})")
 
     console.log(f"Total point cloud data: {fmt_size(total_size)}")
     console.log(f"RAM usage: {get_ram_usage()}")
 
-    # ── Separate cached vs pending tiles ─────────────────────────────────
+    # -- Separate cached vs pending tiles ---------------------------------
     tile_dir = os.path.join(output_dir, "_tiles")
     os.makedirs(tile_dir, exist_ok=True)
     tile_dtms = []
@@ -656,7 +717,7 @@ def run_pdal_pipeline(input_dir, output_dir, epsg_code, resolution, state, num_w
         tile_dtm_path = os.path.join(tile_dir, f"dtm_tile_{tile_name}.tif")
 
         if state.is_done(tile_step, tile_dtm_path):
-            console.log(f"[dim]⏭ {tile_name} (cached)[/dim]" if HAS_RICH else f"⏭ {tile_name} (cached)")
+            console.log(f"[dim]SKIP {tile_name} (cached)[/dim]" if HAS_RICH else f"SKIP {tile_name} (cached)")
             tile_dtms.append(tile_dtm_path)
         else:
             pending_tiles.append(laz_file)
@@ -665,26 +726,26 @@ def run_pdal_pipeline(input_dir, output_dir, epsg_code, resolution, state, num_w
         f"\n  Cached: {len(tile_dtms)} tiles | Pending: {len(pending_tiles)} tiles | Workers: {num_workers}"
     )
 
-    # ── Dry-run mode ─────────────────────────────────────────────────────
+    # -- Dry-run mode -----------------------------------------------------
     if dry_run:
         console.log(
-            f"\n[bold yellow]🏜 DRY RUN — would process {len(pending_tiles)} tiles with {num_workers} workers:[/bold yellow]"
-            if HAS_RICH else f"\n🏜 DRY RUN — would process {len(pending_tiles)} tiles with {num_workers} workers:"
+            f"\n[bold yellow]🏜 DRY RUN - would process {len(pending_tiles)} tiles with {num_workers} workers:[/bold yellow]"
+            if HAS_RICH else f"\n🏜 DRY RUN - would process {len(pending_tiles)} tiles with {num_workers} workers:"
         )
         for i, laz_file in enumerate(pending_tiles, 1):
             tile_name = Path(laz_file).stem
             native_epsg = detect_laz_crs(laz_file)
             needs_reproj = (native_epsg is not None and native_epsg != epsg_code)
             reproj_str = f"EPSG:{native_epsg} → EPSG:{epsg_code}" if needs_reproj else f"EPSG:{epsg_code} (native)"
-            console.log(f"  {i}. {tile_name} ({fmt_size(os.path.getsize(laz_file))}) — CRS: {reproj_str}")
+            console.log(f"  {i}. {tile_name} ({fmt_size(os.path.getsize(laz_file))}) - CRS: {reproj_str}")
         console.log(
-            f"\n[bold green]✓ Dry run complete. All {len(laz_files)} tiles accounted for. "
+            f"\n[bold green]OK Dry run complete. All {len(laz_files)} tiles accounted for. "
             f"Remove --dry-run to execute.[/bold green]"
-            if HAS_RICH else f"\n✓ Dry run complete. All {len(laz_files)} tiles accounted for. Remove --dry-run to execute."
+            if HAS_RICH else f"\nOK Dry run complete. All {len(laz_files)} tiles accounted for. Remove --dry-run to execute."
         )
-        return None  # Signal dry-run — no DTM produced
+        return None  # Signal dry-run - no DTM produced
 
-    # ── Parallel tile processing ─────────────────────────────────────────
+    # -- Parallel tile processing -----------------------------------------
     if pending_tiles:
         effective_workers = min(num_workers, len(pending_tiles))
         console.rule(
@@ -693,7 +754,7 @@ def run_pdal_pipeline(input_dir, output_dir, epsg_code, resolution, state, num_w
 
         completed = 0
         failed = 0
-        with ProcessPoolExecutor(max_workers=effective_workers) as executor:
+        with ThreadPoolExecutor(max_workers=effective_workers) as executor:
             future_to_laz = {
                 executor.submit(
                     _process_single_tile, laz_file, tile_dir, epsg_code, resolution
@@ -708,8 +769,8 @@ def run_pdal_pipeline(input_dir, output_dir, epsg_code, resolution, state, num_w
                 except Exception as e:
                     tile_name = Path(laz_file).stem
                     console.log(
-                        f"[bold red]✗ Worker crashed for {tile_name}: {e}[/bold red]"
-                        if HAS_RICH else f"✗ Worker crashed for {tile_name}: {e}"
+                        f"[bold red]FAIL Worker crashed for {tile_name}: {e}[/bold red]"
+                        if HAS_RICH else f"FAIL Worker crashed for {tile_name}: {e}"
                     )
                     failed += 1
                     continue
@@ -727,8 +788,8 @@ def run_pdal_pipeline(input_dir, output_dir, epsg_code, resolution, state, num_w
                         fatal = any("Degenerate" in iss for iss in stats["issues"])
                         if fatal:
                             console.log(
-                                f"[bold red]✗ {tile_name}: degenerate raster — will retry next run[/bold red]"
-                                if HAS_RICH else f"✗ {tile_name}: degenerate raster — will retry next run"
+                                f"[bold red]FAIL {tile_name}: degenerate raster - will retry next run[/bold red]"
+                                if HAS_RICH else f"FAIL {tile_name}: degenerate raster - will retry next run"
                             )
                             try:
                                 os.remove(tile_dtm_path)
@@ -741,14 +802,14 @@ def run_pdal_pipeline(input_dir, output_dir, epsg_code, resolution, state, num_w
                             completed += 1
                     else:
                         console.log(
-                            f"[bold red]✗ {tile_name}: validation failed[/bold red]"
-                            if HAS_RICH else f"✗ {tile_name}: validation failed"
+                            f"[bold red]FAIL {tile_name}: validation failed[/bold red]"
+                            if HAS_RICH else f"FAIL {tile_name}: validation failed"
                         )
                         failed += 1
                 else:
                     console.log(
-                        f"[bold red]✗ {tile_name}: {error_msg}[/bold red]"
-                        if HAS_RICH else f"✗ {tile_name}: {error_msg}"
+                        f"[bold red]FAIL {tile_name}: {error_msg}[/bold red]"
+                        if HAS_RICH else f"FAIL {tile_name}: {error_msg}"
                     )
                     failed += 1
 
@@ -761,36 +822,52 @@ def run_pdal_pipeline(input_dir, output_dir, epsg_code, resolution, state, num_w
         )
 
     if not tile_dtms:
-        console.log(f"[bold red]✗ No valid tile DTMs were produced. Cannot continue.[/bold red]" if HAS_RICH else "✗ No valid tile DTMs were produced. Cannot continue.")
+        console.log(f"[bold red]FAIL No valid tile DTMs were produced. Cannot continue.[/bold red]" if HAS_RICH else "FAIL No valid tile DTMs were produced. Cannot continue.")
         return None
 
-    # ── Mosaic tiles into final DTM ──────────────────────────────────────
+    # -- Mosaic tiles into final DTM --------------------------------------
     if len(tile_dtms) == 1:
-        console.log("Single tile — copying directly as final DTM")
+        console.log("Single tile - copying directly as final DTM")
         shutil.copy2(tile_dtms[0], dtm_1m_path)
     else:
-        console.log(f"Mosaicking {len(tile_dtms)} tile DTMs into final raster...")
+        console.log(f"Mosaicking [bold]{len(tile_dtms)}[/bold] tile DTMs via GDAL VRT (memory-efficient)...")
         start = time.time()
         try:
-            src_files = [rasterio.open(t) for t in tile_dtms]
-            mosaic, out_transform = rasterio_merge(src_files)
-            out_profile = src_files[0].profile.copy()
-            out_profile.update(
-                driver="GTiff",
-                height=mosaic.shape[1],
-                width=mosaic.shape[2],
-                transform=out_transform,
-                compress="lzw",
-            )
-            with rasterio.open(dtm_1m_path, "w", **out_profile) as dst:
-                dst.write(mosaic)
-            for s in src_files:
-                s.close()
+            vrt_path = dtm_1m_path.replace(".tif", ".vrt")
+            
+            # 1. Build VRT
+            build_vrt_cmd = ["gdalbuildvrt", "-q", vrt_path] + tile_dtms
+            success, _ = run_subprocess_streamed(build_vrt_cmd, label="GDAL BuildVRT")
+            if not success:
+                raise RuntimeError("gdalbuildvrt failed")
+
+            # 2. Sanity check VRT dimensions/bounds to prevent 14 TiB allocations
+            with rasterio.open(vrt_path) as src:
+                w, h = src.width, src.height
+                if w > 100000 or h > 100000:
+                    console.log(f"[bold red]FAIL MOSAIC REJECTED: Dimensions {w}x{h} are too large.[/bold red]")
+                    console.log(f"  Likely cause: One or more tiles have incorrect CRS/coordinates.")
+                    console.log(f"  Bounds: {src.bounds}")
+                    return None
+
+            # 3. Translate VRT to final GeoTIFF
+            translate_cmd = [
+                "gdal_translate", "-q",
+                "-co", "COMPRESS=LZW", "-co", "TILED=YES",
+                vrt_path, dtm_1m_path
+            ]
+            success, _ = run_subprocess_streamed(translate_cmd, label="GDAL Translate (VRT → TIFF)")
+            if not success:
+                raise RuntimeError("gdal_translate failed")
+
+            # Clean up VRT
+            try: os.remove(vrt_path)
+            except: pass
 
             elapsed = time.time() - start
-            console.log(f"[bold green]✓ Mosaic complete[/bold green] in {fmt_duration(elapsed)}" if HAS_RICH else f"✓ Mosaic complete in {fmt_duration(elapsed)}")
+            console.log(f"[bold green]OK Mosaic complete[/bold green] in {fmt_duration(elapsed)}")
         except Exception as e:
-            console.log(f"[bold red]✗ Mosaic failed: {e}[/bold red]" if HAS_RICH else f"✗ Mosaic failed: {e}")
+            console.log(f"[bold red]FAIL Mosaic failed: {e}[/bold red]")
             return None
 
     # Validate final DTM
@@ -807,7 +884,7 @@ def resample_to_10m(dtm_1m_path, output_dir, epsg_code, state):
     dtm_10m_path = os.path.join(output_dir, "dtm_10m.tif")
 
     if state.is_done("resample_10m", dtm_10m_path):
-        console.log(f"[dim]⏭ 10m DTM already exists — skipping[/dim]" if HAS_RICH else "⏭ 10m DTM already exists — skipping")
+        console.log(f"[dim]SKIP 10m DTM already exists - skipping[/dim]" if HAS_RICH else "SKIP 10m DTM already exists - skipping")
         return dtm_10m_path
 
     console.rule("Resampling to 10m Grid")
@@ -832,7 +909,7 @@ def resample_derivative_to_10m(src_path, output_dir, epsg_code, layer_name, stat
     step_name = f"resample_{layer_name}_10m"
 
     if state.is_done(step_name, out_path):
-        console.log(f"[dim]⏭ {layer_name} 10m already exists — skipping[/dim]" if HAS_RICH else f"⏭ {layer_name} 10m already exists — skipping")
+        console.log(f"[dim]SKIP {layer_name} 10m already exists - skipping[/dim]" if HAS_RICH else f"SKIP {layer_name} 10m already exists - skipping")
         return out_path
 
     success, elapsed = run_subprocess_streamed(
@@ -859,9 +936,9 @@ def compute_derivatives(dtm_1m_path, output_dir, epsg_code, state):
     slope_path = os.path.join(output_dir, "slope_deg.tif")
     twi_path = os.path.join(output_dir, "twi.tif")
 
-    # ── SLOPE ────────────────────────────────────────────────────────────
+    # -- SLOPE ------------------------------------------------------------
     if state.is_done("compute_slope", slope_path):
-        console.log(f"[dim]⏭ Slope already computed — skipping[/dim]" if HAS_RICH else "⏭ Slope already computed — skipping")
+        console.log(f"[dim]SKIP Slope already computed - skipping[/dim]" if HAS_RICH else "SKIP Slope already computed - skipping")
     else:
         console.rule("Computing Slope (Zevenbergen-Thorne)")
         console.log(f"RAM: {get_ram_usage()}")
@@ -939,11 +1016,11 @@ def compute_derivatives(dtm_1m_path, output_dir, epsg_code, state):
 
         validate_raster(slope_path, "Slope (degrees)", expected_crs_epsg=epsg_code)
         state.mark_done("compute_slope", slope_path, elapsed_slope)
-        console.log(f"[bold green]✓ Slope complete[/bold green] in {fmt_duration(elapsed_slope)}" if HAS_RICH else f"✓ Slope complete in {fmt_duration(elapsed_slope)}")
+        console.log(f"[bold green]OK Slope complete[/bold green] in {fmt_duration(elapsed_slope)}" if HAS_RICH else f"OK Slope complete in {fmt_duration(elapsed_slope)}")
 
-    # ── TWI (Flow Accumulation via RichDEM) ──────────────────────────────
+    # -- TWI (Flow Accumulation via RichDEM) ------------------------------
     if state.is_done("compute_twi", twi_path):
-        console.log(f"[dim]⏭ TWI already computed — skipping[/dim]" if HAS_RICH else "⏭ TWI already computed — skipping")
+        console.log(f"[dim]SKIP TWI already computed - skipping[/dim]" if HAS_RICH else "SKIP TWI already computed - skipping")
     else:
         console.rule("Computing Flow Accumulation & TWI (RichDEM D8)")
         console.log(f"RAM: {get_ram_usage()}")
@@ -1000,12 +1077,12 @@ def compute_derivatives(dtm_1m_path, output_dir, epsg_code, state):
             validate_raster(flow_path, "Flow Accumulation (D8)", expected_crs_epsg=epsg_code)
             validate_raster(twi_path, "Topographic Wetness Index", expected_crs_epsg=epsg_code)
             state.mark_done("compute_twi", twi_path, elapsed_twi)
-            console.log(f"[bold green]✓ TWI complete[/bold green] in {fmt_duration(elapsed_twi)}" if HAS_RICH else f"✓ TWI complete in {fmt_duration(elapsed_twi)}")
+            console.log(f"[bold green]OK TWI complete[/bold green] in {fmt_duration(elapsed_twi)}" if HAS_RICH else f"OK TWI complete in {fmt_duration(elapsed_twi)}")
 
         except ImportError:
             console.log(
-                "[yellow]⚠ RichDEM not available — using pure NumPy D8 fallback (less accurate but functional)[/yellow]"
-                if HAS_RICH else "⚠ RichDEM not available — using pure NumPy D8 fallback"
+                "[yellow]WARN RichDEM not available - using pure NumPy D8 fallback (less accurate but functional)[/yellow]"
+                if HAS_RICH else "WARN RichDEM not available - using pure NumPy D8 fallback"
             )
 
             # Re-read data for fallback
@@ -1095,7 +1172,7 @@ def compute_derivatives(dtm_1m_path, output_dir, epsg_code, state):
             validate_raster(flow_path, "Flow Accumulation (D8 NumPy)", expected_crs_epsg=epsg_code)
             validate_raster(twi_path, "Topographic Wetness Index", expected_crs_epsg=epsg_code)
             state.mark_done("compute_twi", twi_path, elapsed_twi)
-            console.log(f"[bold green]✓ TWI complete (NumPy fallback)[/bold green] in {fmt_duration(elapsed_twi)}" if HAS_RICH else f"✓ TWI complete (NumPy fallback) in {fmt_duration(elapsed_twi)}")
+            console.log(f"[bold green]OK TWI complete (NumPy fallback)[/bold green] in {fmt_duration(elapsed_twi)}" if HAS_RICH else f"OK TWI complete (NumPy fallback) in {fmt_duration(elapsed_twi)}")
 
     return slope_path, twi_path
 
@@ -1105,7 +1182,7 @@ def generate_gps_manifest(dtm_path, slope_path, twi_path, output_dir, epsg_code,
     manifest_path = os.path.join(output_dir, "terra_gps_manifest.csv")
 
     if state.is_done("gps_manifest", manifest_path):
-        console.log(f"[dim]⏭ GPS manifest already exists — skipping[/dim]" if HAS_RICH else "⏭ GPS manifest already exists — skipping")
+        console.log(f"[dim]SKIP GPS manifest already exists - skipping[/dim]" if HAS_RICH else "SKIP GPS manifest already exists - skipping")
         return manifest_path
 
     console.rule(f"Generating GPS Manifest ({n_samples} samples)")
@@ -1166,11 +1243,11 @@ def generate_gps_manifest(dtm_path, slope_path, twi_path, output_dir, epsg_code,
         df.to_csv(manifest_path, index=False)
         elapsed = time.time() - start
         state.mark_done("gps_manifest", manifest_path, elapsed)
-        console.log(f"[bold green]✓ Deployed {len(df)} sampling coordinates[/bold green] → {manifest_path}" if HAS_RICH else f"✓ Deployed {len(df)} sampling coordinates → {manifest_path}")
+        console.log(f"[bold green]OK Deployed {len(df)} sampling coordinates[/bold green] → {manifest_path}" if HAS_RICH else f"OK Deployed {len(df)} sampling coordinates → {manifest_path}")
         return manifest_path
 
     except ValueError as e:
-        console.log(f"[bold red]✗ Stratification failed (terrain may lack variance): {e}[/bold red]" if HAS_RICH else f"✗ Stratification failed: {e}")
+        console.log(f"[bold red]FAIL Stratification failed (terrain may lack variance): {e}[/bold red]" if HAS_RICH else f"FAIL Stratification failed: {e}")
         return None
 
 
@@ -1179,7 +1256,7 @@ def generate_synthetic_soc(manifest_path, output_dir, state):
     csv_path = os.path.join(output_dir, "simulated_lab_results.csv")
 
     if state.is_done("synthetic_soc", csv_path):
-        console.log(f"[dim]⏭ Synthetic SOC already generated — skipping[/dim]" if HAS_RICH else "⏭ Synthetic SOC already generated — skipping")
+        console.log(f"[dim]SKIP Synthetic SOC already generated - skipping[/dim]" if HAS_RICH else "SKIP Synthetic SOC already generated - skipping")
         return csv_path
 
     console.rule("Generating Synthetic SOC (IS_SYNTHETIC=True)")
@@ -1200,18 +1277,18 @@ def generate_synthetic_soc(manifest_path, output_dir, state):
     df.to_csv(csv_path, index=False)
     elapsed = time.time() - start
     state.mark_done("synthetic_soc", csv_path, elapsed)
-    console.log(f"[bold green]✓ Synthetic SOC generated[/bold green] → {csv_path}" if HAS_RICH else f"✓ Synthetic SOC generated → {csv_path}")
+    console.log(f"[bold green]OK Synthetic SOC generated[/bold green] → {csv_path}" if HAS_RICH else f"OK Synthetic SOC generated → {csv_path}")
     return csv_path
 
 
-# ═══════════════════════════════════════════════════════════════════════════
+# ===========================================================================
 # SUMMARY REPORT
-# ═══════════════════════════════════════════════════════════════════════════
+# ===========================================================================
 
 def print_summary_report(output_dir, state, total_elapsed):
     """Print and save a comprehensive pipeline summary."""
     console.print("")
-    console.rule("TERRA.AI Phase 2 — Pipeline Summary", style="bold green" if HAS_RICH else None)
+    console.rule("TERRA.AI Phase 2 - Pipeline Summary", style="bold green" if HAS_RICH else None)
 
     timings = state.get_timings()
 
@@ -1254,7 +1331,7 @@ def print_summary_report(output_dir, state, total_elapsed):
     # Save report to disk
     report_path = os.path.join(output_dir, "pipeline_report.txt")
     with open(report_path, "w") as rpt:
-        rpt.write("TERRA.AI Phase 2 — Pipeline Report\n")
+        rpt.write("TERRA.AI Phase 2 - Pipeline Report\n")
         rpt.write(f"Generated: {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
         rpt.write(f"Total Duration: {fmt_duration(total_elapsed)}\n\n")
         rpt.write("Stage Timings:\n")
@@ -1270,25 +1347,25 @@ def print_summary_report(output_dir, state, total_elapsed):
 
     if HAS_RICH:
         console.print(Panel(
-            "[bold green]✓ Phase 2 Pipeline Complete[/bold green]\n"
+            "[bold green]OK Phase 2 Pipeline Complete[/bold green]\n"
             "All outputs validated. Ready for Phase 1 (Sentinel-2) and Phase 3 (BSI) integration.",
             title="TERRA.AI",
             border_style="green",
         ))
     else:
-        console.print("═" * 50)
-        console.print("✓ Phase 2 Pipeline Complete")
+        console.print("=" * 50)
+        console.print("OK Phase 2 Pipeline Complete")
         console.print("All outputs validated. Ready for Phase 1 and Phase 3.")
-        console.print("═" * 50)
+        console.print("=" * 50)
 
 
-# ═══════════════════════════════════════════════════════════════════════════
+# ===========================================================================
 # MAIN ENTRY POINT
-# ═══════════════════════════════════════════════════════════════════════════
+# ===========================================================================
 
 def main():
     parser = argparse.ArgumentParser(
-        description="TERRA.AI — Phase 2: World-Class Terrain Extraction Pipeline",
+        description="TERRA.AI - Phase 2: World-Class Terrain Extraction Pipeline",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -1317,27 +1394,27 @@ Examples:
     args = parser.parse_args()
     os.makedirs(args.output_dir, exist_ok=True)
 
-    # ── Pipeline banner ──────────────────────────────────────────────────
+    # -- Pipeline banner --------------------------------------------------
     if HAS_RICH:
         console.print(Panel(
-            "[bold cyan]TERRA.AI[/bold cyan] — Phase 2: Terrain Extraction Pipeline\n"
+            "[bold cyan]TERRA.AI[/bold cyan] - Phase 2: Terrain Extraction Pipeline\n"
             f"Input:  {args.input_dir}\n"
             f"Output: {args.output_dir}\n"
             f"CRS:    EPSG:{args.epsg}  |  Resolution: {args.resolution}m  |  Samples: {args.samples}\n"
             f"Workers: {args.workers}  |  Dry-run: {args.dry_run}",
-            title="🌍 TERRA.AI",
+            title="TERRA.AI",
             border_style="cyan",
         ))
     else:
-        console.print("═" * 50)
-        console.print("TERRA.AI — Phase 2: Terrain Extraction Pipeline")
+        console.print("=" * 50)
+        console.print("TERRA.AI - Phase 2: Terrain Extraction Pipeline")
         console.print(f"Input:  {args.input_dir}")
         console.print(f"Output: {args.output_dir}")
         console.print(f"CRS:    EPSG:{args.epsg}  |  Resolution: {args.resolution}m  |  Samples: {args.samples}")
         console.print(f"Workers: {args.workers}  |  Dry-run: {args.dry_run}")
-        console.print("═" * 50)
+        console.print("=" * 50)
 
-    # ── Initialize ───────────────────────────────────────────────────────
+    # -- Initialize -------------------------------------------------------
     print_hardware_summary()
     preflight_checks()
 
@@ -1349,7 +1426,7 @@ Examples:
 
     pipeline_start = time.time()
 
-    # ── Execute Pipeline Stages ──────────────────────────────────────────
+    # -- Execute Pipeline Stages ------------------------------------------
     console.rule("Stage 1: Point Cloud → DTM", style="bold cyan" if HAS_RICH else None)
     dtm_1m_file = run_pdal_pipeline(
         args.input_dir, args.output_dir, args.epsg, args.resolution, state,
@@ -1358,8 +1435,8 @@ Examples:
 
     if args.dry_run:
         console.log(
-            "\n[bold cyan]Dry-run complete — exiting. Remove --dry-run to execute the full pipeline.[/bold cyan]"
-            if HAS_RICH else "\nDry-run complete — exiting. Remove --dry-run to execute the full pipeline."
+            "\n[bold cyan]Dry-run complete - exiting. Remove --dry-run to execute the full pipeline.[/bold cyan]"
+            if HAS_RICH else "\nDry-run complete - exiting. Remove --dry-run to execute the full pipeline."
         )
         sys.exit(0)
 
@@ -1384,7 +1461,7 @@ Examples:
         console.rule("Stage 6: Synthetic SOC", style="bold cyan" if HAS_RICH else None)
         generate_synthetic_soc(manifest, args.output_dir, state)
 
-    # ── Summary ──────────────────────────────────────────────────────────
+    # -- Summary ----------------------------------------------------------
     total_elapsed = time.time() - pipeline_start
     print_summary_report(args.output_dir, state, total_elapsed)
 

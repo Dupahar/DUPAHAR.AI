@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     TERRA.AI Master Orchestrator — World-Class Pipeline Controller
     
@@ -69,6 +69,8 @@ param(
     [switch]$SkipPhase6,
     [switch]$Resume
 )
+
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 # ═══════════════════════════════════════════════════════════════════════════
 # CONFIGURATION — Edit these for your workstation
@@ -383,15 +385,15 @@ function New-TerraEnvironment {
     $envList = & $condaExe env list 2>&1; $ErrorActionPreference = $prev
 
     if ($envList -match "\b$ENV_NAME\b") {
-        Write-Log "Environment '$ENV_NAME' already exists" "OK"
-
+        $base = Split-Path (Split-Path $condaExe)
+        $pyExe = Join-Path $base "envs\$ENV_NAME\python.exe"
+        
         $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-        & $condaExe run -n $ENV_NAME pdal --version 2>&1 | Out-Null; $pdalOk = ($LASTEXITCODE -eq 0)
-        & $condaExe run -n $ENV_NAME gdalwarp --version 2>&1 | Out-Null; $gdalOk = ($LASTEXITCODE -eq 0)
+        & $pyExe -c "import pdal; import rasterio" 2>&1 | Out-Null; $pkgsOk = ($LASTEXITCODE -eq 0)
         $ErrorActionPreference = $prev
 
-        if ($pdalOk -and $gdalOk) {
-            Write-Log "PDAL and GDAL verified" "OK"
+        if ($pkgsOk) {
+            Write-Log "PDAL and GDAL verified (via Python imports)" "OK"
             return
         }
         Write-Log "Environment incomplete. Rebuilding..." "WARN"
@@ -403,7 +405,7 @@ function New-TerraEnvironment {
     $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
     & $condaExe create -n $ENV_NAME `
         python=3.11 pdal python-pdal gdal rasterio pyproj richdem `
-        numpy pandas scipy psutil rich scikit-learn joblib `
+        numpy=1.26.4 pandas scipy psutil rich scikit-learn joblib matplotlib `
         -c conda-forge -y
     $createExit = $LASTEXITCODE; $ErrorActionPreference = $prev
 
@@ -427,9 +429,9 @@ function Install-PyTorch {
         return
     }
 
-    Write-Log "Installing PyTorch (CUDA 11.8)..." "INFO"
+    Write-Log "Installing PyTorch 2.3.1 (CUDA 11.8)..." "INFO"
     $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-    & $pyExe -m pip install torch --index-url https://download.pytorch.org/whl/cu118
+    & $pyExe -m pip install torch==2.3.1 torchvision==0.18.1 torchaudio==2.3.1 --index-url https://download.pytorch.org/whl/cu118
     $pipExit = $LASTEXITCODE; $ErrorActionPreference = $prev
 
     if ($pipExit -ne 0) { Write-Log "PyTorch CUDA failed. CPU fallback will be used." "WARN" }
@@ -443,7 +445,7 @@ function Install-EarthEngine {
 
     # Check if earthengine-api is installed
     $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-    $geeCheck = & $pyExe -c "import ee; print('installed')" 2>&1
+    & $pyExe -c "import ee; print('installed')" 2>&1 | Out-Null
     $geeExit = $LASTEXITCODE; $ErrorActionPreference = $prev
 
     if ($geeExit -ne 0) {
@@ -465,7 +467,7 @@ function Install-EarthEngine {
 
     # Check if authenticated
     $prev = $ErrorActionPreference; $ErrorActionPreference = "Continue"
-    $authCheck = & $pyExe -c "import ee; ee.Initialize(); print('authenticated')" 2>&1
+    & $pyExe -c "import ee; ee.Initialize(); print('authenticated')" 2>&1 | Out-Null
     $authExit = $LASTEXITCODE; $ErrorActionPreference = $prev
 
     if ($authExit -eq 0) {
@@ -609,6 +611,8 @@ function Start-Pipeline {
 
     # ── Setup Python environment ──
     $env:KMP_DUPLICATE_LIB_OK = "TRUE"
+    $env:PYTHONIOENCODING = "utf-8"
+    $env:PYTHONUTF8 = "1"
     $pyExe = Get-EnvPython
     if (-not $pyExe) {
         Write-Log "Cannot find python.exe in '$ENV_NAME' env. Aborting." "ERROR"
@@ -647,6 +651,10 @@ function Start-Pipeline {
     $envScripts = Join-Path $envRoot "Scripts"
     $envLibBin = Join-Path $envRoot "Library\bin"
     $env:PATH = "$envScripts;$envLibBin;$env:PATH"
+    
+    # Set GDAL/PROJ environment variables to prevent warning
+    $env:GDAL_DATA = Join-Path $envRoot "Library\share\gdal"
+    $env:PROJ_LIB = Join-Path $envRoot "Library\share\proj"
 
     # ── Load/create master state ──
     $state = Get-MasterState
