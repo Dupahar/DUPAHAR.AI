@@ -1,0 +1,33 @@
+# OS
+Thumbs.db
+.DS_Store
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.venv/
+venv/
+.env
+
+# Node
+node_modules/
+
+# Build artifacts
+build/
+dist/
+out/
+*.log
+
+# Jupyter
+.ipynb_checkpoints/
+
+# GIS and model temp files
+*.tmp
+*.cache
+*.aux.xml
+
+# IDE
+.vscode/*.log
+.idea/
